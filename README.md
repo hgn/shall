@@ -1,0 +1,428 @@
+# Shall: requirements for a world where AI does the building
+
+> **Status: design draft.** This describes what we want to build. There is no specification document
+> and no `shall` tool yet.
+
+When AI writes most of the code, and languages like [Rattle](https://github.com/anthropics/rattle)
+can prove that code meets its specification, one question is left: does the specification say what
+was meant? Requirements become the most valuable artifact of a project, yet today they live in
+documents and tools that were built for human readers and manual upkeep.
+
+**Shall** is an open standard for storing, versioning and connecting requirements. `shall` is its
+command line tool, which people and AI agents use in the same way.
+
+## Principles
+
+1. **Small, exact core.** Only what is needed to connect and trace requirements across independent
+   systems is fixed. Everything else is left to the project.
+2. **Requirements only.** The system knows requirements and the relations between them. Tests, code
+   and hardware are the business of other systems. They point to requirements, never the other way.
+3. **Deterministic.** The same repository state always gives the same result, without a model.
+4. **No silent rot.** When a requirement changes, everything that relied on the old version shows
+   up.
+5. **Traceable.** Every change to a requirement, whether content, field or link, records who made
+   it, which agent was involved, and why.
+6. **Built for agents, readable for people.** Output is small by default and always says what it
+   left out.
+7. **Open.** Not tied to a vendor or a model, and usable from a weekend project up to a system of
+   many products.
+
+## A requirement
+
+Each requirement is a directory with one TOML file for the current state and one file for each
+superseded version:
+
+```
+requirements/
+  3f9a.../
+    requirement.toml      current content, fields, links and log
+    versions/
+      c41e....toml        superseded content, never changed
+```
+
+IDs and hashes are shortened in all examples. Files always hold them in full.
+
+```toml
+id = "3f9a..."
+status = "active"
+group = ["gui", "left"]
+labels = ["llr"]
+rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
+x-team = "network"
+
+[content]
+text = "The service responds within 50 ms."
+formal = "G (request -> F[0,50ms] response)"
+formal-language = "mtl"
+
+[[link]]
+type = "refines"
+target = "b210...:9e4f..."
+
+[[log]]
+id = "e1..."
+prev = []
+version = "c41e..."
+link-add = ["refines b210...:9e4f..."]
+date = 2026-12-25T18:00:00Z
+author = "Hagen"
+message = "Initial version, 100 ms."
+
+[log.set]
+status = "draft"
+group = ["gui", "left"]
+labels = ["llr"]
+rationale = ""
+x-team = "network"
+
+[[log]]
+id = "e2..."
+prev = ["e1..."]
+version = "77e0..."
+date = 2027-01-14T10:30:00Z
+author = "Hagen"
+agent = "claude-code"
+message = "User tests: input feels sluggish above 60 ms."
+
+[[log]]
+id = "e3..."
+prev = ["e2..."]
+version = "77e0..."
+date = 2027-01-15T19:00:00Z
+author = "Hagen"
+message = "Reviewed against the user tests."
+
+[log.set]
+status = "active"
+rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
+```
+
+### Identity and version
+
+- The **ID** is a random UUID (version 4). It never changes.
+- The **version** is the SHA-256 hash of everything in `[content]`, and of nothing else. Identical
+  content is the identical version. Restoring old content restores its old version.
+- The **anchor** `<uuid>:<version>` names exactly one state of one requirement. This is what links
+  and other systems use. The bare UUID means the current state.
+
+The hash is computed from the values, not from the bytes of the file, so formatting and field order
+do not matter. IDs and hashes may be shortened for input and output, as in `3f9a:77e0`. If a short
+form is ambiguous, `shall` stops with an error and never guesses.
+
+### Content
+
+`text` states the requirement in prose. `formal` and `formal-language` optionally add a formal
+statement in any language, and only appear together. Both must say the same thing. If they do not,
+the requirement is faulty and neither side wins automatically.
+
+### Fields
+
+- **Standard fields** such as `status` have exactly defined values. `shall` writes each of them
+  explicitly when it creates a requirement, so nothing depends on a hidden default.
+- **Custom fields** start with `x-`. A repository declares its custom fields once, with a type and a
+  default value. The standard itself never uses the prefix.
+- **The section decides about the hash.** A custom field inside `[content]` is part of the version,
+  a field anywhere else is not.
+
+`status` has four values:
+
+| Value | Meaning |
+|---|---|
+| `draft` | Being worked on, not binding yet |
+| `active` | In force, this is what counts |
+| `rejected` | Considered and turned down, kept together with the reason |
+| `retired` | Was in force once, no longer is |
+
+The status does not change by itself. When the content of an `active` requirement changes, it stays
+`active` in its new version. The new version is the signal for other systems: whatever they recorded
+for the old anchor does not cover the new one.
+
+`group` gives a requirement its one place in a hierarchy of any depth. It is optional, an empty list
+means no group.
+
+- The file stores the path as a list, `["gui", "left"]`. On the command line the same path is
+  written with colons, `gui:left`.
+- Names are lowercase and must not contain a colon.
+- A requirement in `gui:left` also belongs to `gui`.
+
+`labels` say what kind of requirement it is, for example `hlr` and `llr` for high-level and
+low-level requirements, or `adr` for an architecture decision. A requirement can have any number of
+labels or none. They are lowercase and have no hierarchy.
+
+For groups and labels alike:
+
+- They are declared once in the repository before they are used, and `shall` rejects unknown ones.
+  A typo therefore cannot create a new group unnoticed.
+- They are outside `[content]`. Changing them creates a log entry but no new version, so tests and
+  evidence stay valid.
+- They only sort. Which high-level requirement a low-level one belongs to is stated by a `refines`
+  link.
+
+`rationale` optionally explains at length why the requirement exists: background, constraints and
+alternatives that were turned down. It is outside `[content]` as well, because a better explanation
+does not change what is required. The `message` of a log entry, in contrast, says why one particular
+change was made.
+
+An architecture decision record (ADR) is a requirement with the label `adr`: `text` holds the
+decision, `rationale` the context and the rejected alternatives. Requirements that follow
+from it link to it, and a later decision that takes its place uses `replaces`.
+
+Standard and custom fields can be queried with
+[CEL](https://github.com/google/cel-spec), the Common Expression Language:
+
+```sh
+shall list --filter 'req.status == "active" && req["x-team"] != "network"'
+```
+
+`shall list --group gui --label llr` is the short way for groups and labels. A group includes
+everything below it.
+
+### Relations
+
+| Type | Meaning |
+|---|---|
+| `refines` | Makes a higher-level requirement more concrete. Gives any number of levels. |
+| `depends-on` | Only makes sense as long as the other requirement holds. |
+| `replaces` | Takes the place of a requirement that has ended. |
+
+- A link is stored only where it starts. `shall` computes the opposite direction.
+- A requirement can refine several others, but relations never form a cycle.
+- A link always points to an anchor. Once the target has a newer version, the link is **unresolved**
+  until someone confirms or changes it. What follows from that is up to the project.
+
+### History
+
+The log is part of the requirement. **Every change gets an entry**: content, standard and custom
+fields, and links. One step makes one entry, even if it changes several things.
+
+- `version` is the content version after the change. It stays the same if only fields or links
+  changed.
+- `set` holds the new values of changed fields. `link-add` and `link-remove` list changed links.
+- `message` says why the change was made. What changed is already in the entry.
+- `prev` names the preceding entries. A merge has two.
+- `id` is the SHA-256 hash of the entry including `prev`, so a later change to an old entry is
+  detected.
+
+Replaying the log gives exactly the current fields, links and version. `shall check` uses this to
+find changes that bypassed the log.
+
+```
+*    e5  77e0  50 ms   Hagen        merge: 50 ms, measurements rule out 80 ms
+|\
+| *  e4  88aa  80 ms   claude-code  target hardware does not reach 50 ms
+* |  e3  77e0  50 ms   Hagen        status: active
+* |  e2  77e0  50 ms   claude-code  input feels sluggish above 60 ms
+|/
+*    e1  c41e  100 ms  Hagen        initial version
+```
+
+The log and `versions/` hold the complete history of a requirement in a single checkout. It does not
+depend on the Git history, and it survives a squash or a shallow clone.
+
+## The repository
+
+Requirements live in a **dedicated Git repository** with a fixed layout.
+
+- A commit names the state of all requirements together. No other label is needed.
+- Branches and worktrees allow parallel work. If two branches change the same requirement, the merge
+  conflict is intended: someone has to decide, and the decision goes into the log.
+- A project that uses the requirements records the commit it relies on, in a small file or by
+  including the repository as a Git submodule. It moves to a newer state only on purpose.
+
+### Detecting changes from outside
+
+A system that builds on requirements, for example one that manages tests or evidence, records the
+anchor each of its items was made for, such as `3f9a:c41e`. Whether that anchor is still current
+depends only on what it is compared with:
+
+| Question | Compare with |
+|---|---|
+| Does everything match our fixed state? | the recorded commit |
+| Has anything changed since? | the latest state, for example `main` |
+
+The system passes its anchors to `shall` and gets back those that need attention:
+
+```
+$ shall outdated --against main 3f9a:c41e b210:9e4f 77d1:02bc
+3f9a:c41e  changed  -> 77e0  "User tests: input feels sluggish above 60 ms."
+77d1:02bc  retired
+1 of 3 current, not listed
+```
+
+An anchor needs attention in exactly two cases: the content has a newer version, or the requirement
+is no longer `active`. Changes to group, labels, `rationale` or links do not affect it.
+
+- The old anchor stays usable. `shall show 3f9a:c41e` still shows the content it stands for.
+- The reason for the change comes along, which often settles whether a test has to be adapted.
+- The exit code tells whether anything was reported. A CI job can fail on a mismatch with the
+  recorded commit and only warn about news on `main`.
+- At least one anchor is required. Long lists can be read from standard input.
+- `shall` receives a list of anchors and nothing else. It does not know what they are used for.
+
+A bare UUID always means the current state, so a change goes unnoticed. Evidence should therefore
+always refer to an anchor.
+
+### Federation
+
+Several requirements repositories can be connected, for example to build a system out of products.
+Each repository lists its partners once in its configuration:
+
+```toml
+[[remote]]
+name = "router"
+url = "https://git.example.org/router-req.git"
+commit = "a91f..."
+```
+
+- Requirements of a partner are read-only.
+- Products do not know the systems they are used in. The system adds its own requirement that
+  `refines` the system goal and `depends-on` the requirement of the product.
+- If partners rely on different versions of the same requirement, `shall` reports it and does not
+  try to resolve it.
+
+## The tool
+
+People and agents read and write requirements only through `shall`, neither through the files nor
+through Git. This keeps the context of agents small and the data consistent. It is not access
+control: confidential requirements belong in a separate repository.
+
+The tool is layered like Git. The commands below are the lower layer, the **plumbing**: small
+operations with a stable JSON output that programs can rely on. More convenient commands, the
+**porcelain**, may follow later and use nothing but the plumbing.
+
+| Group | Command | Purpose |
+|---|---|---|
+| Read | `shall show <id>` | Show a requirement, on request with `--log` or `--versions` |
+| | `shall list [--filter <expr>] [--group <group>] [--label <label>]` | Find requirements |
+| | `shall diff <anchor> <anchor>` | Compare two versions |
+| | `shall check` | Check the repository |
+| | `shall outdated <anchor>...` | Show which of the given anchors are no longer current |
+| Write | `shall init` | Create a repository |
+| | `shall new --text <text>` | Create a requirement as `draft` |
+| | `shall modify <id> <field> <value>...` | Change one or more fields, including the content |
+| | `shall link <id> <type> <id>` | Add a link, or confirm it for the current target version |
+| | `shall unlink <id> <type> <id>` | Remove a link |
+| | `shall group`, `shall label` | List and declare groups and labels |
+| | `shall apply` | Run several write operations as one |
+| Parallel work | `shall branch` | Create, switch and list branches |
+| | `shall merge <branch>` | Merge a branch |
+| | `shall resolve <id>` | Decide a conflict |
+| Exchange | `shall clone`, `shall fetch`, `shall push` | Exchange states with other copies |
+| Partners | `shall remote` | Manage connected repositories |
+| | `shall update` | Move a partner to a newer commit on purpose |
+
+### An example
+
+A thermostat has to protect the pipes from frost:
+
+```
+$ shall init
+$ shall new --text "Below 5 °C room temperature the heating turns on." -m "Pipes must not freeze"
+7c2e:a1f0  draft
+$ shall new --text "The sensor is accurate to 1 °C." -m "Data sheet of the chosen part"
+e581:44c7  draft
+$ shall link 7c2e depends-on e581 -m "The threshold relies on the accuracy"
+$ shall modify 7c2e content.text "Below 6 °C room temperature the heating turns on." \
+    status active -m "Leave room for the sensor error"
+7c2e:a1f0 -> 7c2e:d93b  active
+```
+
+Later a cheaper sensor is chosen, and the link shows up until someone has looked at it:
+
+```
+$ shall modify e581 content.text "The sensor is accurate to 2 °C." -m "Cheaper part"
+e581:44c7 -> e581:90be  draft
+notice: 7c2e  unresolved  depends-on e581:44c7, now e581:90be
+$ shall link 7c2e depends-on e581 -m "Checked, 6 °C still leaves enough room"
+```
+
+### Writing
+
+- **One command, one commit.** Every write command either succeeds completely and creates exactly
+  one commit, or changes nothing. There is no staging area.
+- **`shall apply` bundles.** It reads several write operations and turns them into one commit. If
+  one of them fails, none takes effect:
+
+  ```
+  $ shall apply -m "Cheaper sensor, threshold checked" <<'EOF'
+  modify e581 content.text "The sensor is accurate to 2 °C."
+  link 7c2e depends-on e581
+  EOF
+  ```
+
+  Operations refer to requirements that already exist. Whoever wants to link a new requirement
+  creates it first and uses the ID that `shall new` returns. This follows the usual way of working,
+  from the high-level requirement down to its refinements.
+
+- **`--message` (`-m`) is required** for every change to a requirement. It goes into the log and
+  into the commit, and it should say why.
+- **Author and agent are recorded by `shall`**, not passed with every command. The author is the Git
+  author, the agent comes from the environment variable `SHALL_AGENT`. If that is not set, a person
+  worked directly. Both are statements, not proof.
+- **No overwriting by accident.** If `shall modify` is given an anchor instead of a bare ID, it
+  stops when that version is no longer the current one.
+- **Nothing is deleted.** Requirements end as `rejected` or `retired`.
+- **Long text can be read from standard input**, so that nobody has to fight shell quoting.
+
+### Reading
+
+`shall list` shows the shortened beginning of each text and marks that it is shortened.
+The log and old versions are only shown on request, and nothing is left out without saying so.
+
+### Output
+
+- **Short text is the default.** People and agents can read it directly, and it costs an agent fewer
+  tokens than JSON.
+- **`--json` works with every command** and is the interface for programs. Its structure is part of
+  the standard.
+- **Only JSON is stable.** The text output may be improved at any time.
+- **IDs and hashes are shortened in text and complete in JSON.** A short form can become ambiguous
+  over time, so other systems should only store complete anchors.
+
+### Checking
+
+Checking happens by itself. Every write command checks what it touches before it commits, and
+`shall merge` checks the result of the merge. There are two kinds of findings:
+
+- **Errors** make the repository invalid, for example a cycle or an unknown label. The command stops
+  and changes nothing.
+- **Notices** need attention but are allowed, above all links that became unresolved. The command
+  succeeds and names them right away.
+
+`shall check` runs the same checks explicitly on the whole repository. It is not
+needed in daily work, but lets CI confirm that a state is valid.
+
+`shall check` verifies the format, required fields and allowed values, hashes and log chains, that
+the log matches the current state, and that links are current, have an existing target and form no
+cycles.
+
+**Changing the repository without `shall` is not supported.** That includes commits and merges with
+plain Git and merges in the web interface of a hosting service. `shall init` and `shall clone`
+install Git hooks that reject such commits locally. If an invalid state arises anyway, `shall`
+reports it as an error and does not try to repair it.
+
+**It does not judge content.** It cannot tell whether two requirements contradict each other, or
+whether a formal statement matches its text. It provides the reliable basis on which another tool or
+an agent can examine that.
+
+## Standard and reference
+
+Shall, the standard, leads and the `shall` tool is its reference implementation. If they differ, the
+standard is right. The project consists of:
+
+1. **The specification**, openly licensed, with its own version number recorded in each repository.
+2. **Test cases** with expected results, so that anyone can check their own implementation.
+3. **`shall`**, a single program without runtime dependencies other than Git.
+
+The project manages its own requirements with `shall`.
+
+## Open points
+
+- Whether any standard field besides `status`, `group`, `labels` and `rationale` is needed
+- Which characters the names of groups and labels allow
+- Exact form of a log entry
+- Exact normalization of the content before hashing
+- Exact syntax of the commands and structure of the JSON output
+- How author and agent can be overridden
+- License and implementation language
+- Trademark check of the name before publication
