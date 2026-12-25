@@ -1,7 +1,7 @@
 # Shall: requirements for a world where AI does the building
 
-> **Status: design draft.** This describes what we want to build. There is no specification document
-> and no `shall` tool yet.
+> **Status: design draft.** This describes what we want to build. The exact rules are in the
+> [specification](spec.md), also a draft. There is no `shall` tool yet.
 
 When AI writes most of the code, and languages like [Rattle](https://github.com/anthropics/rattle)
 can prove that code meets its specification, one question is left: does the specification say what
@@ -65,7 +65,7 @@ prev = []
 version = "c41e..."
 link-add = ["refines b210...:9e4f..."]
 date = 2026-12-25T18:00:00Z
-author = "Hagen"
+author = "Hagen <hagen@example.org>"
 message = "Initial version, 100 ms."
 
 [log.set]
@@ -80,7 +80,7 @@ id = "e2..."
 prev = ["e1..."]
 version = "77e0..."
 date = 2027-01-14T10:30:00Z
-author = "Hagen"
+author = "Hagen <hagen@example.org>"
 agent = "claude-code"
 message = "User tests: input feels sluggish above 60 ms."
 
@@ -89,7 +89,7 @@ id = "e3..."
 prev = ["e2..."]
 version = "77e0..."
 date = 2027-01-15T19:00:00Z
-author = "Hagen"
+author = "Hagen <hagen@example.org>"
 message = "Reviewed against the user tests."
 
 [log.set]
@@ -303,6 +303,7 @@ operations with a stable JSON output that programs can rely on. More convenient 
 | | `shall link <id> <type> <id>` | Add a link, or confirm it for the current target version |
 | | `shall unlink <id> <type> <id>` | Remove a link |
 | | `shall group`, `shall label` | List and declare groups and labels |
+| | `shall field` | List and declare custom fields |
 | | `shall apply` | Run several write operations as one |
 | Parallel work | `shall branch` | Create, switch and list branches |
 | | `shall merge <branch>` | Merge a branch |
@@ -339,7 +340,8 @@ $ shall link 7c2e depends-on e581 -m "Checked, 6 °C still leaves enough room"
 ### Writing
 
 - **One command, one commit.** Every write command either succeeds completely and creates exactly
-  one commit, or changes nothing. There is no staging area.
+  one commit, or changes nothing. There is no staging area. The only exception is a merge with
+  conflicts, which is committed once the last conflict is decided.
 - **`shall apply` bundles.** It reads several write operations and turns them into one commit. If
   one of them fails, none takes effect:
 
@@ -418,11 +420,8 @@ The project manages its own requirements with `shall`.
 
 ## Open points
 
-- Whether any standard field besides `status`, `group`, `labels` and `rationale` is needed
-- Which characters the names of groups and labels allow
-- Exact form of a log entry
-- Exact normalization of the content before hashing
-- Exact syntax of the commands and structure of the JSON output
 - How author and agent can be overridden
+- Signed log entries for environments that need proof of who made a change
+- Moving a repository to a newer version of the specification
 - License and implementation language
 - Trademark check of the name before publication

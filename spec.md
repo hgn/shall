@@ -1,0 +1,559 @@
+# Shall specification
+
+Version 0.1, draft. Nothing in this document is stable yet.
+
+This document defines the data format of a Shall repository and the behavior of the `shall` command.
+The [README](README.md) explains the ideas behind it. If the two differ, this document is right.
+
+## 1. Conventions
+
+The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as described in RFC 2119 and
+RFC 8174 when they appear in capitals.
+
+- **Requirement**: one statement about what has to hold, identified by a UUID.
+- **Content**: the part of a requirement that states what is required.
+- **Version**: the hash of the content.
+- **Anchor**: `<uuid>:<version>`, one exact state of the content of one requirement.
+- **State**: status, group, labels, rationale, custom fields, links and version taken together.
+
+### 1.1 Names
+
+Group names, labels, partner names and the part of a custom field name after `x-` MUST match
+`[a-z0-9]+(-[a-z0-9]+)*`.
+
+### 1.2 Strings
+
+All stored strings MUST be normalized:
+
+1. Unicode Normalization Form C
+2. line endings are LF
+3. no whitespace at the beginning or end of the string
+4. no control characters except LF and tab
+
+`shall` normalizes its input according to rules 1 to 3 and rejects input that violates rule 4.
+
+### 1.3 Hashes
+
+A hash is the SHA-256 of the canonical JSON of a value according to RFC 8785 (JSON Canonicalization
+Scheme), encoded as UTF-8, and written as 64 lowercase hexadecimal digits. The values that are
+hashed consist only of strings, booleans, integers, lists and tables. Integers MUST be between
+-(2^53 - 1) and 2^53 - 1.
+
+## 2. Repository
+
+A Shall repository is a Git repository with this layout:
+
+```
+shall.toml
+requirements/
+  <uuid>/
+    requirement.toml
+    versions/
+      <version>.toml
+```
+
+All files are TOML 1.0. Unknown keys and unknown files below `requirements/` are errors. Other files
+in the root directory, such as a README, are ignored.
+
+### 2.1 Configuration
+
+`shall.toml` holds what applies to the whole repository:
+
+```toml
+spec-version = "0.1"
+groups = [["gui"], ["gui", "left"]]
+labels = ["adr", "hlr", "llr"]
+
+[field.x-team]
+type = "string"
+default = ""
+content = false
+
+[[remote]]
+name = "router"
+url = "https://git.example.org/router-req.git"
+commit = "a91f4c0d2b7e6358f1a09c4de27b8856031fbd9e"
+```
+
+| Key | Meaning |
+|---|---|
+| `spec-version` | Version of this specification the repository follows. Required. |
+| `groups` | Declared groups, each as a path. Every parent of a declared group MUST be declared too. |
+| `labels` | Declared labels |
+| `field.<name>` | Declared custom fields, see 3.4 |
+| `remote` | Partners, see section 6 |
+
+An implementation MUST refuse to work on a repository with a `spec-version` it does not know. A
+declaration MUST NOT be removed while a requirement uses it.
+
+## 3. Requirement
+
+The directory name is the ID, a random UUID (version 4) in lowercase with hyphens. An ID MUST NOT be
+changed or reused. A requirement MUST NOT be deleted.
+
+`requirement.toml` holds the current state and the log:
+
+| Key | Type | In the version | Required |
+|---|---|---|---|
+| `id` | string, equal to the directory name | no | yes |
+| `status` | string, see 3.2 | no | yes |
+| `group` | list of strings, see 3.3 | no | yes, may be empty |
+| `labels` | list of strings, see 3.3 | no | yes, may be empty |
+| `rationale` | string | no | yes, may be empty |
+| `x-...` | see 3.4 | no | no |
+| `content` | table, see 3.1 | **yes** | yes |
+| `link` | list of tables, see section 4 | no | no |
+| `log` | list of tables, see section 5 | no | yes |
+
+### 3.1 Content and version
+
+| Key | Type | Required |
+|---|---|---|
+| `text` | string, not empty | yes |
+| `formal` | string, not empty | only together with `formal-language` |
+| `formal-language` | string, not empty | only together with `formal` |
+| `x-...` | see 3.4 | no |
+
+`text` and `formal` MUST say the same thing. This cannot be checked mechanically and is up to the
+authors. Neither of them takes precedence.
+
+The version is the hash of the `content` table with exactly the keys present in the file. Therefore
+identical content has the identical version, and restoring old content restores its version.
+
+`versions/<version>.toml` holds a `content` table and nothing else. The file name MUST be the hash
+of that table. There MUST be a file for every version named in the log other than the current one. A
+file in `versions/` MUST NOT be changed or removed, so after a restore it may also hold the current
+version.
+
+### 3.2 Status
+
+| Value | Meaning |
+|---|---|
+| `draft` | Being worked on, not binding yet |
+| `active` | In force, this is what counts |
+| `rejected` | Considered and turned down, kept together with the reason |
+| `retired` | Was in force once, no longer is |
+
+A new requirement is a `draft` unless stated otherwise. Every change from one value to another is
+allowed. The status MUST NOT change as a side effect of another change.
+
+### 3.3 Group and labels
+
+`group` is the path of exactly one declared group, or empty. A requirement belongs to its group and
+to all parents of it. On the command line and in text output the path is joined with colons,
+`gui:left`.
+
+`labels` is a set of declared labels of any size. It MUST NOT contain duplicates and is stored in
+sorted order.
+
+### 3.4 Custom fields
+
+Custom fields start with `x-` and are declared in `shall.toml`:
+
+| Key | Meaning |
+|---|---|
+| `type` | `string`, `integer` or `boolean` |
+| `default` | A value of that type |
+| `content` | `true` if the field belongs into `content` and thus into the version |
+
+`shall new` writes every declared field explicitly. A requirement that is older than the declaration
+may lack the field. It is then treated as having the default value, but the version is computed
+without it, so declaring a field never changes an existing version.
+
+This specification will never define a field that starts with `x-`.
+
+## 4. Links
+
+```toml
+[[link]]
+type = "refines"
+target = "<uuid>:<version>"
+```
+
+| Type | Meaning |
+|---|---|
+| `refines` | Makes the target more concrete |
+| `depends-on` | Only makes sense as long as the target holds |
+| `replaces` | Takes the place of the target |
+
+- `target` is a complete anchor. The requirement is looked up in the repository itself first, then
+  in its partners.
+- The target requirement MUST exist, and the version MUST appear in its log.
+- A requirement MUST NOT have two links with the same type and the same target requirement.
+- All links of all types together MUST NOT form a cycle between requirements.
+- Links are stored only at their origin. The opposite direction is computed.
+
+A link is **current** if its version is the current version of the target, and **unresolved**
+otherwise. An unresolved link is not an error. It becomes current when it is confirmed, which
+replaces the version in `target`.
+
+## 5. Log
+
+Every change of the state adds exactly one entry per command and requirement, no matter how many
+things the command changes. A command that changes nothing adds no entry. Existing entries MUST NOT
+be changed or removed.
+
+| Key | Type | Required |
+|---|---|---|
+| `id` | hash of the entry without `id` | yes |
+| `prev` | list of entry IDs | yes, empty in the first entry |
+| `version` | version after the change | yes |
+| `date` | date and time in UTC, whole seconds | yes |
+| `author` | string, `Name <email>` | yes |
+| `agent` | string, not empty | only if an agent was involved |
+| `message` | string, not empty | yes |
+| `link-add` | list of strings, `<type> <anchor>`, sorted | only if not empty |
+| `link-remove` | list of strings, `<type> <anchor>`, sorted | only if not empty |
+| `set` | table with the new values of changed fields outside `content` | only if not empty |
+
+For the hash, `date` is a string of the form `2026-12-25T18:00:00Z`.
+
+The first entry sets all fields of the new requirement. Confirming a link puts the old anchor into
+`link-remove` and the new one into `link-add`.
+
+### 5.1 Structure
+
+- Exactly one entry has an empty `prev`. All others name one entry, or two in the case of a merge.
+- Every entry stands after the entries it names in `prev`.
+- Exactly one entry, the **head**, is not named by any other. It is the last one in the file.
+
+### 5.2 Replay
+
+The state after an entry is defined as follows:
+
+1. Start with the state after the first entry in `prev`, or with an empty state.
+2. Apply `set`, then `link-remove`, then `link-add`.
+3. Take over `version`.
+
+The state after the head MUST equal the state in the file.
+
+In a merge entry, `set`, `link-add` and `link-remove` are therefore relative to the first
+predecessor. The second one only records where the other changes came from.
+
+## 6. Partners
+
+A `remote` table connects another Shall repository:
+
+| Key | Meaning |
+|---|---|
+| `name` | Unique name within the repository |
+| `url` | Address in any form Git accepts |
+| `commit` | Complete ID of the commit that is used |
+
+- Partners are read-only and always read at the recorded commit.
+- Partners of partners are included, each at the commit its own repository records.
+- If the same requirement can be reached with different current versions, this is reported as a
+  notice and not resolved. For looking up a link, the partner listed first in `shall.toml` counts.
+
+## 7. Checks
+
+Findings are either errors, which make the repository invalid, or notices.
+
+| Code | Kind | Finding |
+|---|---|---|
+| `format` | error | Invalid TOML, unknown key or file, missing key, wrong type, string not normalized |
+| `undeclared` | error | Group, label or custom field is not declared |
+| `version-hash` | error | A file in `versions/` does not match its name |
+| `version-missing` | error | A version named in the log has no content |
+| `log-hash` | error | The ID of a log entry does not match the entry |
+| `log-structure` | error | A rule of 5.1 is violated |
+| `log-replay` | error | The log does not lead to the current state |
+| `link-target` | error | The target or its version does not exist |
+| `link-duplicate` | error | Two links with the same type and target requirement |
+| `link-cycle` | error | Links form a cycle |
+| `remote-missing` | error | A partner has not been fetched at the recorded commit |
+| `unresolved` | notice | The target of a link has a newer version |
+| `inactive-target` | notice | A `draft` or `active` requirement refines or depends on a `rejected` or `retired` one |
+| `diverging` | notice | Partners bring different current versions of the same requirement |
+
+Checks are deterministic, do not use a model and do not judge content.
+
+## 8. The `shall` command
+
+### 8.1 General rules
+
+- **Short forms.** UUIDs, versions and commits may be shortened to a prefix of at least four
+  characters. If a prefix matches more than one candidate, the command fails and lists them.
+- **Bare ID.** Where an anchor is allowed, a bare ID means the current version.
+- **Field names.** `status`, `group`, `labels`, `rationale` and `x-...` name fields outside the
+  content, `content.text`, `content.formal`, `content.formal-language` and `content.x-...` fields
+  inside. `group` is given as `gui:left`, `labels` as a complete list separated by commas. An empty
+  value clears `group`, `labels`, `rationale`, or the two `formal` fields.
+- **Standard input.** The value `-` is read from standard input, at most once per command.
+- **Author and agent.** The author is the Git author. The agent is the value of the environment
+  variable `SHALL_AGENT`, if it is set and not empty.
+
+### 8.2 Writing
+
+Every write command
+
+1. fails if the working tree has uncommitted changes or a merge is pending,
+2. checks the result and fails if it contains an error,
+3. creates exactly one commit whose message starts with the value of `-m`,
+4. reports the notices that concern the changed requirements and those linked to them.
+
+If it fails, it MUST leave the repository unchanged. If there is nothing to change, it succeeds
+without a commit. `-m <message>` is required for every command that changes a requirement and
+optional for the others.
+
+| Command | Effect |
+|---|---|
+| `shall init [<directory>]` | Create a repository with an empty configuration |
+| `shall new --text <text> [<field> <value>]... -m <message>` | Create a requirement, print its anchor |
+| `shall modify <id> <field> <value>... -m <message>` | Change one or more fields |
+| `shall link <id> <type> <id> -m <message>` | Add a link to the current version, or confirm it |
+| `shall unlink <id> <type> <id> -m <message>` | Remove a link |
+| `shall apply -m <message>` | Run several operations from standard input |
+| `shall group add\|remove <group>` | Declare a group, or remove an unused one |
+| `shall label add\|remove <label>` | The same for a label |
+| `shall field add <name> --type <type> --default <value> [--content]` | Declare a custom field |
+| `shall field remove <name>` | Remove an unused custom field |
+| `shall remote add <name> <url>` | Connect a partner at the newest commit of its default branch |
+| `shall remote remove <name>` | Disconnect a partner that no link needs |
+| `shall update <name> [<commit>]` | Move a partner to the given or the newest commit |
+
+If `modify`, `link` or `unlink` is given an anchor as its first argument, it fails unless that
+version is the current one.
+
+`shall apply` reads one operation per line: `new`, `modify`, `link` or `unlink` with the arguments
+above, without `-m`. Words are separated by spaces and may be quoted with `'` or `"`. Inside double
+quotes, a backslash escapes `"` and `\`. A quoted word may span several lines. Empty lines and lines
+that start with `#` are ignored. Every operation sees the effects of the preceding ones. All
+operations together make one commit and at most one log entry per requirement. They can only refer
+to IDs that existed before the call.
+
+### 8.3 Reading
+
+| Command | Result |
+|---|---|
+| `shall show <id or anchor> [--log] [--versions]` | One requirement with its links in both directions |
+| `shall list [--filter <expr>] [--group <group>] [--label <label>]...` | All matching requirements |
+| `shall diff <anchor> <anchor>` | Differences between two versions |
+| `shall check` | All findings in the whole repository |
+| `shall outdated [--against <commit or branch>] <anchor>...` | Anchors that are no longer current |
+| `shall group`, `shall label`, `shall field` | The declarations |
+| `shall remote` | Partners, and whether a newer commit has been fetched |
+
+- For an anchor with an old version, `show` returns the old content and says that it is not current.
+- `list` sorts by ID. If several conditions are given, all of them must hold. `--group` includes all
+  groups below.
+- `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
+  variable `req` is the requirement in the form of 8.6, without `links`, `backlinks` and `omitted`.
+- Whatever is left out MUST be mentioned, for example the existence of the log or shortened text.
+
+### 8.4 Outdated anchors
+
+`shall outdated` compares each anchor with the given commit or branch, by default with the current
+state, and reports:
+
+| Result | Condition |
+|---|---|
+| `unknown` | The requirement or the version does not exist there |
+| `changed` | The requirement has a different current version |
+| `inactive` | The requirement is not `active` |
+
+`changed` and `inactive` can apply together. For `changed`, the current version and the messages of
+the log entries that changed the content since then are included. `shall outdated -` reads the
+anchors from standard input, separated by whitespace.
+
+### 8.5 Branches and exchange
+
+| Command | Effect |
+|---|---|
+| `shall branch` | List branches |
+| `shall branch <name> [--worktree <directory>]` | Switch to a branch and create it if necessary, optionally in its own worktree |
+| `shall merge <branch>` | Merge a branch into the current one |
+| `shall merge --abort` | Give up a pending merge |
+| `shall resolve <id> --take ours\|theirs [<field> <value>]... -m <message>` | Decide a conflict |
+| `shall clone <url> [<directory>]` | Copy a repository, including its partners |
+| `shall fetch` | Fetch news from the origin and from all partners, without changing the current state |
+| `shall push` | Send the current branch to the origin. Never overwrites anything there. |
+
+News from the origin is taken over with `shall merge origin/<branch>`.
+
+**Merging requirements.** A requirement changed on one side only is taken over from that side. A
+requirement changed on both sides is always a conflict, even if the changes concern different
+fields.
+
+**Resolving.** `--take` selects the state of one side, and the given fields are then changed on top
+of it. The result is a log entry with two predecessors: the head of the current branch first, the
+head of the merged branch second. The log keeps the entries of both sides.
+
+**Pending merge.** Without conflicts, `shall merge` creates the merge commit immediately. Otherwise
+it lists the conflicts and stays pending. The `shall resolve` that decides the last conflict creates
+the merge commit. This is the only exception to the rule that every write command creates a commit.
+
+**Merging the configuration.** Declarations added or removed on one side are taken over. If both
+sides declare the same field or partner differently, the merge fails and has to be prepared on one
+of the branches. It also fails if the result contains an error.
+
+### 8.6 Output
+
+The default output is short text for people and agents. Its form is not specified. It shortens IDs
+and hashes to a prefix that is unique at the time of output and has at least four characters.
+
+With `--json`, every command writes exactly one JSON object to standard output. IDs, versions and
+commits are always complete. The object contains the keys for the command and, if there are any,
+`notices`:
+
+| Command | Keys |
+|---|---|
+| `new`, `modify`, `link`, `unlink`, `apply`, `resolve` | `commit`, `changed`: list of `id`, `from`, `to`, `status` |
+| `show` | `requirement` |
+| `list` | `requirements` |
+| `diff` | `from`, `to`: each an `anchor` and the `content` |
+| `check` | `errors` |
+| `outdated` | `compared-with`: commit, `current`: number of current anchors, `outdated`: list |
+| `group`, `label`, `field`, `remote` | `groups`, `labels`, `fields` or `remotes` as in `shall.toml` |
+| `branch` | `current`, `branches` |
+| `merge` | `commit`, or `conflicts`: list of `id`, `ours`, `theirs` |
+| all others | `commit` if one was created |
+
+`from` is `null` for a new requirement. `commit` is `null` if there was nothing to commit or a merge
+is still pending. An entry in `remotes` additionally contains `newest`, the newest commit fetched.
+An entry in `outdated` contains `anchor`, `results`, and, if known, `current` (anchor), `status` and
+`messages`.
+
+A **requirement** object contains `id`, `version`, `status`, `group`, `labels`, `rationale`, all
+declared custom fields, `content`, and:
+
+| Key | Meaning |
+|---|---|
+| `links` | List of `type`, `target` and `state` (`current` or `unresolved`) |
+| `backlinks` | List of `type`, `source` (ID) and `state` |
+| `log`, `versions` | Only on request. `versions` maps each version to its content. |
+| `omitted` | Names of the keys that were left out |
+
+In `list`, `rationale`, `links`, `backlinks`, `log` and `versions` are left out.
+
+A **finding** in `errors` or `notices` contains `code`, `message` and, if it concerns a requirement,
+`id`.
+
+If a command fails, the object contains only `error` with a `message` and, if checks failed, the
+`errors`.
+
+Programs MUST ignore keys they do not know.
+
+### 8.7 Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success, including notices |
+| 1 | `check` found errors, `outdated` reported anchors, or `merge` has conflicts |
+| 2 | The command failed |
+
+### 8.8 Changes without `shall`
+
+Changing a repository without `shall` is not supported. `shall init` and `shall clone` SHOULD
+install Git hooks that reject commits and merges made without `shall`. An implementation MUST NOT
+repair an invalid repository silently.
+
+## 9. Conformance
+
+- A **repository** conforms if it follows sections 1 to 6, that is, if section 7 yields no errors.
+- An **implementation** conforms if it follows this specification for all repositories and commands.
+  A tool that only reads repositories conforms if it follows sections 1 to 7.
+
+## Appendix A: Example with hashes
+
+All hashes in this example are real and can be used to check an implementation.
+
+The content
+
+```toml
+[content]
+text = "The interface reacts without a noticeable delay."
+```
+
+has the canonical JSON
+
+```json
+{"text":"The interface reacts without a noticeable delay."}
+```
+
+and therefore the version `8e89f64d6a4f8dd2dc5b38f334ee2413b6e3ce2f8a1e75f3fc0983a5bbea9b95`.
+
+A requirement that refines it, in the file
+`requirements/3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864/requirement.toml`:
+
+```toml
+id = "3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864"
+status = "active"
+group = ["gui", "left"]
+labels = ["llr"]
+rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
+x-team = "network"
+
+[content]
+text = "The service responds within 50 ms."
+formal = "G (request -> F[0,50ms] response)"
+formal-language = "mtl"
+
+[[link]]
+type = "refines"
+target = "b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218:8e89f64d6a4f8dd2dc5b38f334ee2413b6e3ce2f8a1e75f3fc0983a5bbea9b95"
+
+[[log]]
+id = "c429f0d0d3eab644271a58e644bb36bd4a2b0b75e9b970c58e92d46f2d4883a5"
+prev = []
+version = "70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"
+date = 2026-12-25T18:00:00Z
+author = "Hagen <hagen@example.org>"
+message = "Initial version, 100 ms."
+link-add = [
+    "refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218:8e89f64d6a4f8dd2dc5b38f334ee2413b6e3ce2f8a1e75f3fc0983a5bbea9b95",
+]
+
+[log.set]
+status = "draft"
+group = ["gui", "left"]
+labels = ["llr"]
+rationale = ""
+x-team = "network"
+
+[[log]]
+id = "c1bd5cf54a0aac371c300fd2e0424251060f747d88cdb8d86ccda3407b9aaccb"
+prev = [
+    "c429f0d0d3eab644271a58e644bb36bd4a2b0b75e9b970c58e92d46f2d4883a5",
+]
+version = "0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9"
+date = 2027-01-14T10:30:00Z
+author = "Hagen <hagen@example.org>"
+agent = "claude-code"
+message = "User tests: input feels sluggish above 60 ms."
+
+[[log]]
+id = "653bf9d7e3e6b426b84e9d30a75bd9b2c7cb4d9cd6d96719d12b58c93e53bfd2"
+prev = [
+    "c1bd5cf54a0aac371c300fd2e0424251060f747d88cdb8d86ccda3407b9aaccb",
+]
+version = "0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9"
+date = 2027-01-15T19:00:00Z
+author = "Hagen <hagen@example.org>"
+message = "Reviewed against the user tests."
+
+[log.set]
+status = "active"
+rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
+```
+
+The superseded version, in the file
+`versions/70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d.toml`:
+
+```toml
+[content]
+text = "The service responds within 100 ms."
+```
+
+The ID of the first log entry is the hash of this canonical JSON, which is a single line:
+
+```json
+{"author":"Hagen <hagen@example.org>","date":"2026-12-25T18:00:00Z","link-add":["refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218:8e89f64d6a4f8dd2dc5b38f334ee2413b6e3ce2f8a1e75f3fc0983a5bbea9b95"],"message":"Initial version, 100 ms.","prev":[],"set":{"group":["gui","left"],"labels":["llr"],"rationale":"","status":"draft","x-team":"network"},"version":"70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"}
+```
+
+## Appendix B: Open points
+
+- Overriding author and agent
+- Signed log entries for environments that need proof of who made a change
+- Rules for moving a repository to a newer version of this specification
+- A machine-readable set of test cases
