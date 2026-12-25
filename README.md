@@ -38,6 +38,8 @@ requirements/
     requirement.toml      current content, fields, links and log
     versions/
       c41e....toml        superseded content, never changed
+    attachments/
+      5d1e...             attached files such as pictures, never changed
 ```
 
 IDs and hashes are shortened in all examples. Files always hold them in full.
@@ -115,12 +117,35 @@ form is ambiguous, `shall` stops with an error and never guesses.
 statement in any language, and only appear together. Both must say the same thing. If they do not,
 the requirement is faulty and neither side wins automatically.
 
+### Attachments
+
+A requirement can be enriched with any number of files, for example a picture of how a user
+interface should look:
+
+```toml
+[[content.attachment]]
+name = "mockup"
+type = "image/png"
+hash = "5d1e..."
+description = "Status line at the top, temperature in large type in the middle."
+```
+
+- **The section decides about the meaning.** In `[content]` an attachment is binding and part of the
+  version. Outside, it is an illustration, and replacing it leaves tests and evidence valid.
+- **The file is stored next to the requirement**, unchanged and under its hash. That keeps the TOML
+  file readable, and new versions do not copy the picture.
+- **The description is required.** It says what counts in the picture, and makes the requirement
+  readable for models that cannot see images.
+- **`shall show` lists attachments but does not output them**, since a picture costs an agent a lot
+  of context. Whoever needs it asks for it: `shall show 3f9a --attachment mockup > mockup.png`.
+
 ### Fields
 
 - **Standard fields** such as `status` have exactly defined values. `shall` writes each of them
   explicitly when it creates a requirement, so nothing depends on a hidden default.
 - **Custom fields** start with `x-`. A repository declares its custom fields once, with a type and a
-  default value. The standard itself never uses the prefix.
+  default value. The standard itself never uses the prefix. A field that is no longer needed is
+  retired, so that old log entries stay valid.
 - **The section decides about the hash.** A custom field inside `[content]` is part of the version,
   a field anywhere else is not.
 
@@ -201,7 +226,8 @@ fields, and links. One step makes one entry, even if it changes several things.
 - `message` says why the change was made. What changed is already in the entry.
 - `prev` names the preceding entries. A merge has two.
 - `id` is the SHA-256 hash of the entry including `prev`, so a later change to an old entry is
-  detected.
+  detected. This protects against accidents. Whoever recomputes all hashes on purpose can still
+  forge a log, and only signatures would prevent that.
 
 Replaying the log gives exactly the current fields, links and version. `shall check` uses this to
 find changes that bypassed the log.
@@ -245,12 +271,13 @@ The system passes its anchors to `shall` and gets back those that need attention
 ```
 $ shall outdated --against main 3f9a:c41e b210:9e4f 77d1:02bc
 3f9a:c41e  changed  -> 77e0  "User tests: input feels sluggish above 60 ms."
-77d1:02bc  retired
+77d1:02bc  ended  retired
 1 of 3 current, not listed
 ```
 
 An anchor needs attention in exactly two cases: the content has a newer version, or the requirement
-is no longer `active`. Changes to group, labels, `rationale` or links do not affect it.
+is `rejected` or `retired`. A `draft` is fine, since tests may be written before it becomes
+`active`. Changes to group, labels, `rationale` or links do not affect it.
 
 - The old anchor stays usable. `shall show 3f9a:c41e` still shows the content it stands for.
 - The reason for the change comes along, which often settles whether a test has to be adapted.
@@ -302,9 +329,11 @@ operations with a stable JSON output that programs can rely on. More convenient 
 | | `shall modify <id> <field> <value>...` | Change one or more fields, including the content |
 | | `shall link <id> <type> <id>` | Add a link, or confirm it for the current target version |
 | | `shall unlink <id> <type> <id>` | Remove a link |
+| | `shall attach <id> <file>`, `shall detach <id> <name>` | Add, replace or remove an attachment |
 | | `shall group`, `shall label` | List and declare groups and labels |
 | | `shall field` | List and declare custom fields |
 | | `shall apply` | Run several write operations as one |
+| | `shall recover` | Return an invalid repository to its last valid state |
 | Parallel work | `shall branch` | Create, switch and list branches |
 | | `shall merge <branch>` | Merge a branch |
 | | `shall resolve <id>` | Decide a conflict |
@@ -383,7 +412,7 @@ The log and old versions are only shown on request, and nothing is left out with
 
 ### Checking
 
-Checking happens by itself. Every write command checks what it touches before it commits, and
+Checking happens by itself. Every write command checks the repository before it commits, and
 `shall merge` checks the result of the merge. There are two kinds of findings:
 
 - **Errors** make the repository invalid, for example a cycle or an unknown label. The command stops
@@ -401,7 +430,8 @@ cycles.
 **Changing the repository without `shall` is not supported.** That includes commits and merges with
 plain Git and merges in the web interface of a hosting service. `shall init` and `shall clone`
 install Git hooks that reject such commits locally. If an invalid state arises anyway, `shall`
-reports it as an error and does not try to repair it.
+reports it as an error and does not try to repair it. `shall recover` returns to the last valid
+state in a new commit, so nothing is lost from the history.
 
 **It does not judge content.** It cannot tell whether two requirements contradict each other, or
 whether a formal statement matches its text. It provides the reliable basis on which another tool or

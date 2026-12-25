@@ -14,30 +14,31 @@ RFC 8174 when they appear in capitals.
 - **Content**: the part of a requirement that states what is required.
 - **Version**: the hash of the content.
 - **Anchor**: `<uuid>:<version>`, one exact state of the content of one requirement.
-- **State**: status, group, labels, rationale, custom fields, links and version taken together.
+- **State**: status, group, labels, rationale, attachments, custom fields, links and version taken
+  together.
 
 ### 1.1 Names
 
-Group names, labels, partner names and the part of a custom field name after `x-` MUST match
-`[a-z0-9]+(-[a-z0-9]+)*`.
+Group names, labels, partner names, attachment names and the part of a custom field name after `x-`
+MUST match `[a-z0-9]+(-[a-z0-9]+)*`.
 
 ### 1.2 Strings
 
 All stored strings MUST be normalized:
 
 1. Unicode Normalization Form C
-2. line endings are LF
-3. no whitespace at the beginning or end of the string
+2. line endings are LF, both CR LF and a single CR are converted
+3. no characters with the Unicode property White_Space at the beginning or end of the string
 4. no control characters except LF and tab
 
 `shall` normalizes its input according to rules 1 to 3 and rejects input that violates rule 4.
 
 ### 1.3 Hashes
 
-A hash is the SHA-256 of the canonical JSON of a value according to RFC 8785 (JSON Canonicalization
-Scheme), encoded as UTF-8, and written as 64 lowercase hexadecimal digits. The values that are
-hashed consist only of strings, booleans, integers, lists and tables. Integers MUST be between
--(2^53 - 1) and 2^53 - 1.
+Unless stated otherwise, a hash is the SHA-256 of the canonical JSON of a value according to RFC
+8785 (JSON Canonicalization Scheme), encoded as UTF-8, and written as 64 lowercase hexadecimal
+digits. The values that are hashed consist only of strings, booleans, integers, lists and tables.
+Integers MUST be between -(2^53 - 1) and 2^53 - 1.
 
 ## 2. Repository
 
@@ -50,10 +51,15 @@ requirements/
     requirement.toml
     versions/
       <version>.toml
+    attachments/
+      <hash>
 ```
 
 All files are TOML 1.0. Unknown keys and unknown files below `requirements/` are errors. Other files
 in the root directory, such as a README, are ignored.
+
+Git MUST NOT convert line endings, because that would change attachments. `shall init` therefore
+creates a `.gitattributes` with the line `* -text`.
 
 ### 2.1 Configuration
 
@@ -83,8 +89,10 @@ commit = "a91f4c0d2b7e6358f1a09c4de27b8856031fbd9e"
 | `field.<name>` | Declared custom fields, see 3.4 |
 | `remote` | Partners, see section 6 |
 
-An implementation MUST refuse to work on a repository with a `spec-version` it does not know. A
-declaration MUST NOT be removed while a requirement uses it.
+An implementation MUST refuse to work on a repository with a `spec-version` it does not know.
+
+A group or label MUST NOT be removed while the current state of a requirement uses it. Old log
+entries do not count. For custom fields see 3.4.
 
 ## 3. Requirement
 
@@ -100,6 +108,7 @@ changed or reused. A requirement MUST NOT be deleted.
 | `group` | list of strings, see 3.3 | no | yes, may be empty |
 | `labels` | list of strings, see 3.3 | no | yes, may be empty |
 | `rationale` | string | no | yes, may be empty |
+| `attachment` | list of tables, see 3.5 | no | no |
 | `x-...` | see 3.4 | no | no |
 | `content` | table, see 3.1 | **yes** | yes |
 | `link` | list of tables, see section 4 | no | no |
@@ -112,6 +121,7 @@ changed or reused. A requirement MUST NOT be deleted.
 | `text` | string, not empty | yes |
 | `formal` | string, not empty | only together with `formal-language` |
 | `formal-language` | string, not empty | only together with `formal` |
+| `attachment` | list of tables, not empty, see 3.5 | no |
 | `x-...` | see 3.4 | no |
 
 `text` and `formal` MUST say the same thing. This cannot be checked mechanically and is up to the
@@ -121,9 +131,9 @@ The version is the hash of the `content` table with exactly the keys present in 
 identical content has the identical version, and restoring old content restores its version.
 
 `versions/<version>.toml` holds a `content` table and nothing else. The file name MUST be the hash
-of that table. There MUST be a file for every version named in the log other than the current one. A
-file in `versions/` MUST NOT be changed or removed, so after a restore it may also hold the current
-version.
+of that table. There MUST be a file for every version named in the log other than the current one,
+and no file for any other version. A file in `versions/` MUST NOT be changed or removed, so after a
+restore it may also hold the current version.
 
 ### 3.2 Status
 
@@ -155,12 +165,49 @@ Custom fields start with `x-` and are declared in `shall.toml`:
 | `type` | `string`, `integer` or `boolean` |
 | `default` | A value of that type |
 | `content` | `true` if the field belongs into `content` and thus into the version |
+| `retired` | `true` if the field is no longer in use. Optional, default `false`. |
 
-`shall new` writes every declared field explicitly. A requirement that is older than the declaration
-may lack the field. It is then treated as having the default value, but the version is computed
-without it, so declaring a field never changes an existing version.
+`shall new` writes every declared field that is not retired explicitly. A requirement that is older
+than the declaration may lack the field. It is then treated as having the default value, but the
+version is computed without it, so declaring a field never changes an existing version.
+
+Removing a field that never appeared in any requirement or log deletes its declaration. Otherwise
+the field is **retired**: the declaration stays, so that existing requirements and logs remain
+valid, but the field can no longer be set, is not written into new requirements and is not shown
+outside `content`. Declaring it again with the same `type` and `content` brings it back into use.
 
 This specification will never define a field that starts with `x-`.
+
+### 3.5 Attachments
+
+A requirement can have any number of attachments, for example a picture of a user interface:
+
+```toml
+[[content.attachment]]
+name = "mockup"
+type = "image/png"
+hash = "<hash>"
+description = "Status line at the top, temperature in large type in the middle."
+```
+
+| Key | Meaning |
+|---|---|
+| `name` | Unique within the requirement, across both places |
+| `type` | Media type according to RFC 6838, in lowercase and without parameters |
+| `hash` | SHA-256 of the bytes of the file |
+| `description` | What the attachment shows, not empty |
+
+The place decides what an attachment means:
+
+- In `content` it is **binding**. It is part of the version, so a different file or description
+  makes a new version. A picture always shows more than is required, therefore `description` says
+  which aspects count.
+- Outside of `content` it is an **illustration**. It does not affect the version.
+
+Each list is sorted by `name`. The file is stored unchanged as `attachments/<hash>` in the directory
+of the requirement. There MUST be a file for every attachment named in the current state, in
+`versions/` or in the log, and no other file. A file in `attachments/` MUST NOT be changed or
+removed.
 
 ## 4. Links
 
@@ -191,7 +238,7 @@ replaces the version in `target`.
 
 Every change of the state adds exactly one entry per command and requirement, no matter how many
 things the command changes. A command that changes nothing adds no entry. Existing entries MUST NOT
-be changed or removed.
+be changed or removed. The only exception is `shall recover`, which returns to an earlier state.
 
 | Key | Type | Required |
 |---|---|---|
@@ -206,14 +253,22 @@ be changed or removed.
 | `link-remove` | list of strings, `<type> <anchor>`, sorted | only if not empty |
 | `set` | table with the new values of changed fields outside `content` | only if not empty |
 
-For the hash, `date` is a string of the form `2026-12-25T18:00:00Z`.
+The log reveals accidental changes, not deliberate forgery: whoever recomputes all hashes, or
+removes the latest entries together with their effects, leaves a valid log. Proof of authorship
+needs signatures, which this version does not define.
+
+`date` is the author date of the commit, or in a pending merge the time of `shall resolve`. For the
+hash, it is a string of the form `2026-12-25T18:00:00Z`.
 
 The first entry sets all fields of the new requirement. Confirming a link puts the old anchor into
-`link-remove` and the new one into `link-add`.
+`link-remove` and the new one into `link-add`. A change of the attachments outside `content` puts
+the complete new list into `set`, as `attachment`.
 
 ### 5.1 Structure
 
-- Exactly one entry has an empty `prev`. All others name one entry, or two in the case of a merge.
+- Exactly one entry has an empty `prev`. All others name one entry, or two different ones in the
+  case of a merge.
+- No two entries have the same ID.
 - Every entry stands after the entries it names in `prev`.
 - Exactly one entry, the **head**, is not named by any other. It is the last one in the file.
 
@@ -224,6 +279,9 @@ The state after an entry is defined as follows:
 1. Start with the state after the first entry in `prev`, or with an empty state.
 2. Apply `set`, then `link-remove`, then `link-add`.
 3. Take over `version`.
+
+Removing a link that does not exist, or adding one that does, is an error. A missing `attachment`
+list is equal to an empty one.
 
 The state after the head MUST equal the state in the file.
 
@@ -251,10 +309,12 @@ Findings are either errors, which make the repository invalid, or notices.
 
 | Code | Kind | Finding |
 |---|---|---|
-| `format` | error | Invalid TOML, unknown key or file, missing key, wrong type, string not normalized |
-| `undeclared` | error | Group, label or custom field is not declared |
+| `format` | error | Invalid TOML, unknown key or unneeded file, missing key, wrong type, string not normalized |
+| `undeclared` | error | The current state uses a group or label that is not declared, or a custom field is not declared |
 | `version-hash` | error | A file in `versions/` does not match its name |
 | `version-missing` | error | A version named in the log has no content |
+| `attachment-hash` | error | A file in `attachments/` does not match its name |
+| `attachment-missing` | error | The file of an attachment does not exist |
 | `log-hash` | error | The ID of a log entry does not match the entry |
 | `log-structure` | error | A rule of 5.1 is violated |
 | `log-replay` | error | The log does not lead to the current state |
@@ -278,7 +338,8 @@ Checks are deterministic, do not use a model and do not judge content.
 - **Field names.** `status`, `group`, `labels`, `rationale` and `x-...` name fields outside the
   content, `content.text`, `content.formal`, `content.formal-language` and `content.x-...` fields
   inside. `group` is given as `gui:left`, `labels` as a complete list separated by commas. An empty
-  value clears `group`, `labels`, `rationale`, or the two `formal` fields.
+  value clears `group`, `labels` or `rationale`. An empty `content.formal` also clears
+  `content.formal-language`.
 - **Standard input.** The value `-` is read from standard input, at most once per command.
 - **Author and agent.** The author is the Git author. The agent is the value of the environment
   variable `SHALL_AGENT`, if it is set and not empty.
@@ -287,14 +348,15 @@ Checks are deterministic, do not use a model and do not judge content.
 
 Every write command
 
-1. fails if the working tree has uncommitted changes or a merge is pending,
-2. checks the result and fails if it contains an error,
+1. fails if `shall.toml` or `requirements/` has uncommitted changes, including new files, or if a
+   merge is pending,
+2. checks the whole repository before and after the change and fails if there is an error,
 3. creates exactly one commit whose message starts with the value of `-m`,
-4. reports the notices that concern the changed requirements and those linked to them.
+4. reports the notices about links that start or end at a changed requirement.
 
 If it fails, it MUST leave the repository unchanged. If there is nothing to change, it succeeds
 without a commit. `-m <message>` is required for every command that changes a requirement and
-optional for the others.
+optional for the others, where the default message is the command itself.
 
 | Command | Effect |
 |---|---|
@@ -303,24 +365,46 @@ optional for the others.
 | `shall modify <id> <field> <value>... -m <message>` | Change one or more fields |
 | `shall link <id> <type> <id> -m <message>` | Add a link to the current version, or confirm it |
 | `shall unlink <id> <type> <id> -m <message>` | Remove a link |
+| `shall attach <id> <file> --description <text> [--content] [--name <name>] [--type <type>] -m <message>` | Attach a file, or replace the attachment with the same name |
+| `shall detach <id> <name> -m <message>` | Remove an attachment |
 | `shall apply -m <message>` | Run several operations from standard input |
-| `shall group add\|remove <group>` | Declare a group, or remove an unused one |
+| `shall group add\|remove <group>` | Declare a group and its parents, or remove an unused one |
 | `shall label add\|remove <label>` | The same for a label |
 | `shall field add <name> --type <type> --default <value> [--content]` | Declare a custom field |
-| `shall field remove <name>` | Remove an unused custom field |
+| `shall field remove <name>` | Remove or retire a custom field, see 3.4 |
 | `shall remote add <name> <url>` | Connect a partner at the newest commit of its default branch |
 | `shall remote remove <name>` | Disconnect a partner that no link needs |
 | `shall update <name> [<commit>]` | Move a partner to the given or the newest commit |
+| `shall recover [--discard]` | Return to the last valid state |
 
-If `modify`, `link` or `unlink` is given an anchor as its first argument, it fails unless that
-version is the current one.
+`shall init` changes nothing in an existing Shall repository. It fails in a Git repository that has
+commits but no `shall.toml`.
 
-`shall apply` reads one operation per line: `new`, `modify`, `link` or `unlink` with the arguments
-above, without `-m`. Words are separated by spaces and may be quoted with `'` or `"`. Inside double
-quotes, a backslash escapes `"` and `\`. A quoted word may span several lines. Empty lines and lines
-that start with `#` are ignored. Every operation sees the effects of the preceding ones. All
-operations together make one commit and at most one log entry per requirement. They can only refer
-to IDs that existed before the call.
+If `modify`, `link`, `unlink`, `attach` or `detach` is given an anchor as its first argument, it
+fails unless that version is the current one. An anchor as the target MUST be the current version
+for `link` and the linked version for `unlink`.
+
+Setting a field to the value it has, or to its default if the requirement lacks it, is no change.
+
+`shall apply` reads one operation per line: `new`, `modify`, `link`, `unlink`, `attach` or `detach`
+with the arguments above, without `-m`. Words are separated by spaces and may be quoted with `'` or
+`"`. Inside double quotes, a backslash escapes `"` and `\`. A quoted word may span several lines.
+Empty lines and lines that start with `#` are ignored. Every operation sees the effects of the
+preceding ones. All operations together make one commit and at most one log entry per requirement.
+They can only refer to IDs that existed before the call.
+
+**Attaching.** `--content` makes the attachment binding. Without `--name`, the name is the file name
+in lowercase, without its extension and with a hyphen in place of all characters not allowed.
+Without `--type`, the type follows from the extension, and the command fails if that is unknown. The
+file `-` is standard input and requires both options. If the name is already used in the other
+place, the command fails, so a binding attachment never becomes an illustration by accident.
+
+**Recovering.** An invalid repository rejects all other write commands. `shall recover` looks for
+the newest commit without errors, following first parents, and restores `shall.toml` and
+`requirements/` from it in a new commit. `remote-missing` does not count as an error here. The
+output names the commits whose changes are taken back; they remain in the Git history. Uncommitted
+changes make the command fail, unless `--discard` allows it to throw them away. In a valid
+repository there is nothing to commit.
 
 ### 8.3 Reading
 
@@ -328,6 +412,7 @@ to IDs that existed before the call.
 |---|---|
 | `shall show <id or anchor> [--log] [--versions]` | One requirement with its links in both directions |
 | `shall list [--filter <expr>] [--group <group>] [--label <label>]...` | All matching requirements |
+| `shall show <id or anchor> --attachment <name>` | The unchanged bytes of one attachment |
 | `shall diff <anchor> <anchor>` | Differences between two versions |
 | `shall check` | All findings in the whole repository |
 | `shall outdated [--against <commit or branch>] <anchor>...` | Anchors that are no longer current |
@@ -335,6 +420,11 @@ to IDs that existed before the call.
 | `shall remote` | Partners, and whether a newer commit has been fetched |
 
 - For an anchor with an old version, `show` returns the old content and says that it is not current.
+  Everything outside `content` is always the current state.
+- `show` lists attachments with name, type, size and description, but never outputs their data
+  unasked. `--attachment` refuses to write binary data to a terminal.
+- `--group` and `--label` with an undeclared name are an error.
+- If a requirement that is output has errors, the command MUST report them. It still succeeds.
 - `list` sorts by ID. If several conditions are given, all of them must hold. `--group` includes all
   groups below.
 - `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
@@ -343,18 +433,24 @@ to IDs that existed before the call.
 
 ### 8.4 Outdated anchors
 
-`shall outdated` compares each anchor with the given commit or branch, by default with the current
-state, and reports:
+`shall outdated` compares each anchor with the given commit or branch, by default with the
+commit that is checked out, and reports:
 
 | Result | Condition |
 |---|---|
 | `unknown` | The requirement or the version does not exist there |
 | `changed` | The requirement has a different current version |
-| `inactive` | The requirement is not `active` |
+| `ended` | The requirement is `rejected` or `retired` |
 
-`changed` and `inactive` can apply together. For `changed`, the current version and the messages of
-the log entries that changed the content since then are included. `shall outdated -` reads the
-anchors from standard input, separated by whitespace.
+`changed` and `ended` can apply together. A `draft` is not reported, because work on tests or
+evidence may start before a requirement is `active`. An anchor that is newer than the given commit
+is `unknown` there.
+
+For `changed`, the current version and the messages of the entries that changed the content are
+included, except for the last entry with the version of the anchor and all its predecessors.
+
+Bare IDs are not accepted, because they always mean the current version. `shall outdated -` reads
+the anchors from standard input, separated by whitespace.
 
 ### 8.5 Branches and exchange
 
@@ -398,39 +494,46 @@ commits are always complete. The object contains the keys for the command and, i
 
 | Command | Keys |
 |---|---|
-| `new`, `modify`, `link`, `unlink`, `apply`, `resolve` | `commit`, `changed`: list of `id`, `from`, `to`, `status` |
-| `show` | `requirement` |
+| `new`, `modify`, `link`, `unlink`, `attach`, `detach`, `apply`, `resolve` | `commit`, `changed`: list of `id`, `from`, `to`, `status` |
+| `show` | `requirement`, `current`: whether the version shown is the current one |
+| `show --attachment` | `attachment` with its keys and `data` in Base64 |
 | `list` | `requirements` |
 | `diff` | `from`, `to`: each an `anchor` and the `content` |
 | `check` | `errors` |
+| `recover` | `commit`, `restored`: the commit returned to, `taken-back`: list of commits |
 | `outdated` | `compared-with`: commit, `current`: number of current anchors, `outdated`: list |
 | `group`, `label`, `field`, `remote` | `groups`, `labels`, `fields` or `remotes` as in `shall.toml` |
 | `branch` | `current`, `branches` |
 | `merge` | `commit`, or `conflicts`: list of `id`, `ours`, `theirs` |
-| all others | `commit` if one was created |
+| all others | `commit` |
 
 `from` is `null` for a new requirement. `commit` is `null` if there was nothing to commit or a merge
-is still pending. An entry in `remotes` additionally contains `newest`, the newest commit fetched.
-An entry in `outdated` contains `anchor`, `results`, and, if known, `current` (anchor), `status` and
-`messages`.
+is still pending. All writing forms of `group`, `label`, `field` and `remote` add `commit`. An entry
+in `remotes` additionally contains `newest`, the newest commit fetched. An entry in `outdated`
+contains `anchor`, `results`, and, if known, `current` (anchor), `status` and `messages`. An
+`unknown` anchor is returned as it was given.
 
 A **requirement** object contains `id`, `version`, `status`, `group`, `labels`, `rationale`, all
-declared custom fields, `content`, and:
+declared custom fields outside `content`, `content`, and:
 
 | Key | Meaning |
 |---|---|
+| `attachment` | Attachments outside `content`. In both places each one also has its `size` in bytes. |
 | `links` | List of `type`, `target` and `state` (`current` or `unresolved`) |
 | `backlinks` | List of `type`, `source` (ID) and `state` |
 | `log`, `versions` | Only on request. `versions` maps each version to its content. |
 | `omitted` | Names of the keys that were left out |
 
-In `list`, `rationale`, `links`, `backlinks`, `log` and `versions` are left out.
+In `list`, `rationale`, `attachment`, `links`, `backlinks`, `log` and `versions` are left out.
 
-A **finding** in `errors` or `notices` contains `code`, `message` and, if it concerns a requirement,
-`id`.
+A **finding** in `errors` or `notices` contains `code`, `message` and `ids`, the list of the
+requirements concerned. Reading commands add `errors` if a requirement they output has any.
 
-If a command fails, the object contains only `error` with a `message` and, if checks failed, the
-`errors`.
+If a command fails, the object contains only `error`, with `errors` if checks failed:
+
+```json
+{"error":{"message":"the result would be invalid","errors":[{"code":"link-cycle","ids":["<uuid>"],"message":"..."}]}}
+```
 
 Programs MUST ignore keys they do not know.
 
@@ -446,7 +549,7 @@ Programs MUST ignore keys they do not know.
 
 Changing a repository without `shall` is not supported. `shall init` and `shall clone` SHOULD
 install Git hooks that reject commits and merges made without `shall`. An implementation MUST NOT
-repair an invalid repository silently.
+repair an invalid repository silently. The supported way out is `shall recover`.
 
 ## 9. Conformance
 
