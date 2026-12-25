@@ -1,0 +1,92 @@
+package repo
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const minPrefix = 4
+
+// ErrUnknown is returned if nothing matches an ID or version.
+var ErrUnknown = errors.New("unknown")
+
+// match returns the only candidate that starts with prefix.
+func match(kind, prefix string, candidates []string) (string, error) {
+	if slices.Contains(candidates, prefix) {
+		return prefix, nil
+	}
+	if len(prefix) < minPrefix {
+		return "", fmt.Errorf("%s %q is too short, at least %d characters are needed",
+			kind, prefix, minPrefix)
+	}
+	var found []string
+	for _, c := range candidates {
+		if strings.HasPrefix(c, prefix) {
+			found = append(found, c)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", fmt.Errorf("%w %s %q", ErrUnknown, kind, prefix)
+	case 1:
+		return found[0], nil
+	}
+	return "", fmt.Errorf("ambiguous %s %q, it matches:\n  %s",
+		kind, prefix, strings.Join(found, "\n  "))
+}
+
+// ResolveID expands a short requirement ID.
+func (r *Repository) ResolveID(prefix string) (*Requirement, error) {
+	id, err := match("requirement ID", prefix, r.IDs())
+	if err != nil {
+		return nil, err
+	}
+	return r.Requirements[id], nil
+}
+
+// Resolve expands an ID or anchor. The version is empty for a bare ID.
+func (r *Repository) Resolve(s string) (req *Requirement, version string, err error) {
+	id, short, isAnchor := strings.Cut(s, ":")
+	if req, err = r.ResolveID(id); err != nil {
+		return nil, "", err
+	}
+	if !isAnchor {
+		return req, "", nil
+	}
+	version, err = match("version of "+r.ShortID(req.ID), short, req.LogVersions())
+	return req, version, err
+}
+
+// shortest returns the shortest prefix of s, at least minPrefix long, that no
+// other candidate shares.
+func shortest(s string, candidates []string) string {
+	n := min(minPrefix, len(s))
+	for _, c := range candidates {
+		if c == s {
+			continue
+		}
+		for n < len(s) && strings.HasPrefix(c, s[:n]) {
+			n++
+		}
+	}
+	return s[:n]
+}
+
+// ShortID abbreviates a requirement ID for text output.
+func (r *Repository) ShortID(id string) string { return shortest(id, r.IDs()) }
+
+// ShortVersion abbreviates a version of the given requirement.
+func (r *Repository) ShortVersion(id, version string) string {
+	var candidates []string
+	if req := r.Requirements[id]; req != nil {
+		candidates = req.LogVersions()
+	}
+	return shortest(version, candidates)
+}
+
+// ShortAnchor abbreviates an anchor for text output.
+func (r *Repository) ShortAnchor(id, version string) string {
+	return r.ShortID(id) + ":" + r.ShortVersion(id, version)
+}

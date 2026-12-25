@@ -1,0 +1,523 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"shall/internal/repo"
+)
+
+type sandbox struct {
+	t     *testing.T
+	dir   string
+	env   map[string]string
+	stdin string
+}
+
+// newSandbox isolates Git from the user's configuration and from any repository
+// the test itself may be run from.
+func newSandbox(t *testing.T) *sandbox {
+	t.Helper()
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+		"GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	tmp := t.TempDir()
+	for k, v := range map[string]string{
+		"HOME": tmp, "XDG_CONFIG_HOME": tmp, "GIT_CONFIG_GLOBAL": os.DevNull,
+		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": tmp,
+		// Sample hooks of a template directory would only cost inodes.
+		"GIT_TEMPLATE_DIR": "",
+		"GIT_AUTHOR_NAME":  "Test", "GIT_AUTHOR_EMAIL": "test@example.org",
+		"GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.org",
+	} {
+		t.Setenv(k, v)
+	}
+	return &sandbox{t: t, dir: filepath.Join(tmp, "repo"), env: map[string]string{}}
+}
+
+func initialized(t *testing.T) *sandbox {
+	t.Helper()
+	s := newSandbox(t)
+	if err := os.Mkdir(s.dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	s.ok("init")
+	return s
+}
+
+func (s *sandbox) run(args ...string) (code int, stdout, stderr string) {
+	s.t.Helper()
+	var out, errOut bytes.Buffer
+	code = Run(context.Background(), Env{
+		Dir: s.dir, Stdin: strings.NewReader(s.stdin), Stdout: &out, Stderr: &errOut,
+		Getenv: func(k string) string { return s.env[k] },
+	}, args)
+	return code, out.String(), errOut.String()
+}
+
+func (s *sandbox) ok(args ...string) string {
+	s.t.Helper()
+	code, out, errOut := s.run(args...)
+	if code != ExitOK {
+		s.t.Fatalf("shall %q: exit %d\n%s%s", args, code, out, errOut)
+	}
+	return out
+}
+
+// fails expects exit code 2, an unchanged repository and the given text.
+func (s *sandbox) fails(want string, args ...string) {
+	s.t.Helper()
+	before := s.git("rev-parse", "HEAD") + s.git("status", "--porcelain")
+	code, out, errOut := s.run(args...)
+	if code != ExitFailed || !strings.Contains(errOut, want) {
+		s.t.Errorf("shall %q: exit %d, want 2 and %q\n%s%s", args, code, want, out, errOut)
+	}
+	if after := s.git("rev-parse", "HEAD") + s.git("status", "--porcelain"); after != before {
+		s.t.Errorf("shall %q changed the repository:\n%s", args, after)
+	}
+}
+
+type reply struct {
+	Commit      *string                   `json:"commit"`
+	Changed     []change                  `json:"changed"`
+	Notices     []repo.Finding            `json:"notices"`
+	Errors      []repo.Finding            `json:"errors"`
+	Requirement map[string]any            `json:"requirement"`
+	Outdated    []outdatedView            `json:"outdated"`
+	Current     any                       `json:"current"`
+	Compared    string                    `json:"compared-with"`
+	Fields      map[string]repo.Field     `json:"fields"`
+	Error       *struct{ Message string } `json:"error"`
+}
+
+func (s *sandbox) json(wantCode int, args ...string) reply {
+	s.t.Helper()
+	code, out, errOut := s.run(append(args, "--json")...)
+	if code != wantCode {
+		s.t.Fatalf("shall %q: exit %d, want %d\n%s%s", args, code, wantCode, out, errOut)
+	}
+	var r reply
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		s.t.Fatalf("shall %q: %v in %q", args, err, out)
+	}
+	return r
+}
+
+func (s *sandbox) new(text string, more ...string) (id, anchor string) {
+	s.t.Helper()
+	r := s.json(ExitOK, append([]string{"new", "--text", text, "-m", "add"}, more...)...)
+	return r.Changed[0].ID, r.Changed[0].ID + ":" + r.Changed[0].To
+}
+
+func (s *sandbox) git(args ...string) string {
+	s.t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", s.dir}, args...)...).CombinedOutput()
+	if err != nil {
+		s.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func (s *sandbox) commits() int {
+	s.t.Helper()
+	return strings.Count(s.git("log", "--format=%H"), "\n")
+}
+
+func (s *sandbox) write(path, content string) {
+	s.t.Helper()
+	full := filepath.Join(s.dir, path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o777); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(content), 0o666); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *sandbox) read(path string) string {
+	s.t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.dir, path))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestThermostat(t *testing.T) {
+	s := initialized(t)
+	frost, frostAnchor := s.new("Below 5 °C room temperature the heating turns on.")
+	sensor, sensorAnchor := s.new("The sensor is accurate to 1 °C.")
+
+	if out := s.ok("link", frost, "depends-on", sensor, "-m", "relies"); out != "" {
+		t.Errorf("link printed %q", out)
+	}
+	r := s.json(ExitOK, "modify", frost, "content.text",
+		"Below 6 °C room temperature the heating turns on.", "status", "active", "-m", "margin")
+	if len(r.Changed) != 1 || r.Changed[0].Status != "active" || len(r.Notices) != 0 {
+		t.Fatalf("modify: %+v", r)
+	}
+
+	r = s.json(ExitOK, "modify", sensor, "content.text", "The sensor is accurate to 2 °C.",
+		"-m", "Cheaper part")
+	if len(r.Notices) != 1 || r.Notices[0].Code != "unresolved" || r.Notices[0].ID != frost {
+		t.Fatalf("notices: %+v", r.Notices)
+	}
+	s.json(ExitOK, "link", frost, "depends-on", sensor, "-m", "checked")
+	if r := s.json(ExitOK, "check"); len(r.Errors) != 0 || len(r.Notices) != 0 {
+		t.Fatalf("check: %+v", r)
+	}
+	if got := s.commits(); got != 7 {
+		t.Errorf("%d commits, want one per write command", got)
+	}
+	if got := s.git("log", "-1", "--format=%s"); got != "checked\n" {
+		t.Errorf("commit subject %q", got)
+	}
+
+	r = s.json(ExitFindings, "outdated", frostAnchor, sensorAnchor[:45])
+	if len(r.Outdated) != 2 || r.Current != 0.0 || len(r.Compared) != 40 {
+		t.Fatalf("outdated: %+v", r)
+	}
+	if got := strings.Join(r.Outdated[0].Results, ","); got != "changed" {
+		t.Errorf("frost: %s", got)
+	}
+	if got := strings.Join(*r.Outdated[0].Messages, ","); got != "margin" {
+		t.Errorf("messages: %s", got)
+	}
+	if got := strings.Join(r.Outdated[1].Results, ","); got != "changed,inactive" {
+		t.Errorf("sensor: %s", got)
+	}
+	s.stdin = frost + "\n" + frost[:8] + "\n"
+	if r := s.json(ExitOK, "outdated", "-"); r.Current != 2.0 || len(r.Outdated) != 0 {
+		t.Errorf("outdated -: %+v", r)
+	}
+	// Against the state before the content changed, the old anchor is current.
+	r = s.json(ExitFindings, "outdated", "--against", "HEAD~3", frostAnchor)
+	if got := strings.Join(r.Outdated[0].Results, ","); got != "inactive" {
+		t.Errorf("against: %s", got)
+	}
+	s.git("branch", "old", "HEAD~3")
+	r = s.json(ExitFindings, "outdated", "--against", "old", "ffffffff:ffff")
+	if got := r.Outdated[0].Results[0]; got != "unknown" {
+		t.Errorf("unknown: %s", got)
+	}
+
+	old := s.json(ExitOK, "show", frostAnchor).Requirement
+	if old["current"] != false || !strings.Contains(old["content"].(map[string]any)["text"].(string), "5 °C") {
+		t.Errorf("show of an old anchor: %v", old)
+	}
+	out := s.ok("show", sensor, "--log", "--versions")
+	for _, want := range []string{"backlink: depends-on by " + frost[:4], "Cheaper part", "1 °C"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("show lacks %q:\n%s", want, out)
+		}
+	}
+	if out := s.ok("diff", sensorAnchor, sensor); !strings.Contains(out, "- The sensor") ||
+		!strings.Contains(out, "+ The sensor") {
+		t.Errorf("diff:\n%s", out)
+	}
+}
+
+func TestFailuresLeaveNoTrace(t *testing.T) {
+	s := initialized(t)
+	a, aAnchor := s.new("a")
+	b, _ := s.new("b")
+	c, _ := s.new("c")
+	s.ok("link", a, "refines", b, "-m", "m")
+	s.ok("link", b, "depends-on", c, "-m", "m")
+	s.ok("modify", a, "content.text", "a2", "-m", "m")
+
+	s.fails("undeclared", "modify", a, "labels", "hlr", "-m", "m")
+	s.fails("undeclared", "modify", a, "group", "gui", "-m", "m")
+	s.fails("undeclared", "modify", a, "x-team", "v", "-m", "m")
+	s.fails("link-cycle", "link", c, "replaces", a, "-m", "m")
+	s.fails("link-cycle", "link", a, "replaces", a, "-m", "m")
+	s.fails("stale anchor", "modify", aAnchor[:45], "status", "active", "-m", "m")
+	s.fails("stale anchor", "link", aAnchor, "refines", c, "-m", "m")
+	s.fails("current version", "link", c, "refines", aAnchor, "-m", "m")
+	s.fails("unknown requirement ID", "show", "zzzz")
+	s.fails("too short", "show", a[:3])
+	s.fails("unknown version", "show", a+":0000000")
+	s.fails("is required", "modify", a, "status", "active")
+	s.fails("unknown status", "modify", a, "status", "done", "-m", "m")
+	s.fails("has no value", "modify", a, "status", "active", "rationale", "-m", "m")
+	s.fails("only allowed together", "modify", a, "content.formal", "x", "-m", "m")
+	s.fails("must not be empty", "modify", a, "content.text", "  ", "-m", "m")
+	s.fails("control character", "modify", a, "rationale", "\x1b[31m", "-m", "m")
+	s.fails("unknown field", "modify", a, "id", "x", "-m", "m")
+	s.fails("given twice", "modify", a, "status", "active", "status", "draft", "-m", "m")
+	s.stdin = "x"
+	s.fails("only be read once", "modify", a, "rationale", "-", "-m", "-")
+	for _, name := range notImplemented {
+		s.fails("not implemented", name)
+	}
+	s.fails("not implemented", "list", "--filter", "true")
+	s.fails("not implemented", "merge", "--abort")
+	if r := s.json(ExitFailed, "frobnicate"); r.Error == nil {
+		t.Error("no error object")
+	}
+}
+
+func TestParallelWrites(t *testing.T) {
+	s := initialized(t)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if code, out, errOut := s.run("new", "--text", "t", "-m", "m"); code != ExitOK {
+				t.Errorf("exit %d: %s%s", code, out, errOut)
+			}
+		})
+	}
+	wg.Wait()
+	if got := s.commits(); got != 5 {
+		t.Errorf("%d commits, want 5", got)
+	}
+}
+
+func TestDirtyAndPending(t *testing.T) {
+	s := initialized(t)
+	a, _ := s.new("a")
+
+	s.write("README.md", "untracked files outside of the data do not matter")
+	s.ok("modify", a, "status", "active", "-m", "m")
+	s.git("add", "README.md")
+	s.fails("uncommitted changes", "modify", a, "status", "draft", "-m", "m")
+	s.git("commit", "-qm", "readme")
+
+	s.write("requirements/stray", "x")
+	s.fails("uncommitted changes", "modify", a, "status", "draft", "-m", "m")
+	os.Remove(filepath.Join(s.dir, "requirements/stray"))
+
+	s.write(".git/MERGE_HEAD", s.git("rev-parse", "HEAD"))
+	s.fails("pending", "modify", a, "status", "draft", "-m", "m")
+}
+
+func TestFailedCommitIsRolledBack(t *testing.T) {
+	s := initialized(t)
+	a, _ := s.new("a")
+	s.write(".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(filepath.Join(s.dir, ".git/hooks/pre-commit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Changes a file, adds one in a new directory, and adds a whole requirement.
+	s.fails("git commit", "modify", a, "content.text", "b", "-m", "m")
+	s.fails("git commit", "new", "--text", "c", "-m", "m")
+	entries, err := os.ReadDir(filepath.Join(s.dir, "requirements", a))
+	if err != nil || len(entries) != 1 {
+		t.Errorf("leftovers: %v %v", entries, err)
+	}
+}
+
+func TestNothingToChange(t *testing.T) {
+	s := initialized(t)
+	a, _ := s.new("a")
+	b, _ := s.new("b")
+	s.ok("link", a, "refines", b, "-m", "m")
+	s.ok("label", "add", "hlr")
+	head := s.git("rev-parse", "HEAD")
+	for _, args := range [][]string{
+		{"modify", a, "content.text", " a ", "status", "draft", "-m", "m"},
+		{"link", a, "refines", b, "-m", "m"},
+		{"unlink", b, "refines", a, "-m", "m"},
+		{"label", "add", "hlr"},
+		{"label", "remove", "llr"},
+		{"init"},
+	} {
+		r := s.json(ExitOK, args...)
+		if r.Commit != nil || len(r.Changed) != 0 {
+			t.Errorf("%v: %+v", args, r)
+		}
+	}
+	if s.git("rev-parse", "HEAD") != head {
+		t.Error("a commit was made")
+	}
+}
+
+func TestDeclarations(t *testing.T) {
+	s := initialized(t)
+	s.fails("undeclared", "group", "add", "gui:left")
+	s.ok("group", "add", "gui")
+	s.ok("group", "add", "gui:left", "-m", "needed")
+	s.ok("label", "add", "llr")
+	s.ok("label", "add", "adr")
+	s.ok("field", "add", "x-team", "--type", "string", "--default", "")
+	a, _ := s.new("a", "group", "gui:left", "labels", "llr, adr")
+
+	if out := s.ok("group"); out != "gui\ngui:left\n" {
+		t.Errorf("group: %q", out)
+	}
+	s.fails("still needed", "group", "remove", "gui:left")
+	s.fails("still needed", "group", "remove", "gui")
+	s.fails("still needed", "label", "remove", "adr")
+	s.fails("still needed", "field", "remove", "x-team")
+	s.fails("declared differently", "field", "add", "x-team", "--type", "boolean",
+		"--default", "true")
+	s.fails("custom fields start with", "field", "add", "team", "--type", "string",
+		"--default", "")
+	s.fails("not an integer", "field", "add", "x-n", "--type", "integer", "--default", "1.5")
+
+	for _, args := range [][]string{
+		{"list", "--group", "gui"}, {"list", "--label", "adr", "--label", "llr"},
+	} {
+		if out := s.ok(args...); !strings.Contains(out, a[:4]) {
+			t.Errorf("%v: %q", args, out)
+		}
+	}
+	s.ok("modify", a, "group", "", "labels", "", "-m", "m")
+	if out := s.ok("list", "--group", "gui"); out != "" {
+		t.Errorf("list: %q", out)
+	}
+	s.ok("group", "remove", "gui:left")
+}
+
+func TestFieldDeclaredLater(t *testing.T) {
+	s := initialized(t)
+	a, anchor := s.new("a")
+	s.ok("field", "add", "x-safety", "--type", "boolean", "--default", "false", "--content")
+	s.ok("field", "add", "x-rank", "--type", "integer", "--default", "-1")
+	got := s.json(ExitOK, "show", a).Requirement
+	if a+":"+got["version"].(string) != anchor || got["x-rank"] != -1.0 {
+		t.Errorf("declaring fields changed the requirement: %v", got)
+	}
+	// Writing the default into a requirement that lacks the field is no change.
+	if r := s.json(ExitOK, "modify", a, "content.x-safety", "false", "x-rank", "-1",
+		"-m", "m"); r.Commit != nil {
+		t.Errorf("committed: %+v", r)
+	}
+	s.fails("is a content field", "modify", a, "x-safety", "true", "-m", "m")
+	r := s.json(ExitOK, "modify", a, "content.x-safety", "true", "x-rank", "-5", "-m", "m")
+	if r.Changed[0].To == *r.Changed[0].From {
+		t.Error("a content field did not change the version")
+	}
+	s.ok("check")
+	// Only the old version and the log still use the fields after this.
+	s.fails("still needed", "field", "remove", "x-rank")
+}
+
+func TestStdinAuthorAndAgent(t *testing.T) {
+	s := initialized(t)
+	s.env["SHALL_AGENT"] = "claude-code"
+	t.Setenv("GIT_AUTHOR_DATE", "2026-12-25T19:00:00+01:00")
+	s.stdin = "  line one\r\nline \"two\"\n\n"
+	a, _ := s.new("-")
+	got := s.json(ExitOK, "show", a, "--log").Requirement
+	if text := got["content"].(map[string]any)["text"]; text != "line one\nline \"two\"" {
+		t.Errorf("text %q", text)
+	}
+	entry := got["log"].([]any)[0].(map[string]any)
+	if entry["agent"] != "claude-code" || entry["author"] != "Test <test@example.org>" ||
+		entry["date"] != time.Date(2026, 12, 25, 18, 0, 0, 0, time.UTC).Format(repo.DateFormat) {
+		t.Errorf("entry %v", entry)
+	}
+}
+
+func TestTamperedLog(t *testing.T) {
+	s := initialized(t)
+	a, _ := s.new("a")
+	path := repo.RequirementPath(a)
+	s.write(path, strings.Replace(s.read(path), `message = "add"`, `message = "forged"`, 1))
+	r := s.json(ExitFindings, "check")
+	if len(r.Errors) != 1 || r.Errors[0].Code != "log-hash" || r.Errors[0].ID != a {
+		t.Fatalf("check: %+v", r.Errors)
+	}
+	s.git("commit", "-qam", "bypass")
+	s.fails("log-hash", "modify", a, "status", "active", "-m", "m")
+
+	// A hand edit of a field must not be legalized by the next modify.
+	s.git("revert", "--no-edit", "HEAD")
+	s.write(path, strings.Replace(s.read(path), `status = "draft"`, `status = "active"`, 1))
+	s.git("commit", "-qam", "bypass")
+	s.fails("log-replay", "modify", a, "status", "retired", "-m", "m")
+}
+
+func TestPartnerIsNotIgnored(t *testing.T) {
+	s := initialized(t)
+	a, _ := s.new("a")
+	s.write("shall.toml", s.read("shall.toml")+
+		"\n[[remote]]\nname = \"r\"\nurl = \"u\"\ncommit = \"abcd\"\n")
+	s.git("commit", "-qam", "partner")
+	if r := s.json(ExitFindings, "check"); r.Errors[0].Code != "remote-missing" {
+		t.Errorf("check: %+v", r.Errors)
+	}
+	if r := s.json(ExitOK, "show", a); len(r.Errors) != 1 || r.Errors[0].Code != "remote-missing" {
+		t.Errorf("show: %+v", r.Errors)
+	}
+	s.fails("remote-missing", "modify", a, "status", "active", "-m", "m")
+}
+
+func TestUnknownSpecVersion(t *testing.T) {
+	s := initialized(t)
+	s.write("shall.toml", "spec-version = \"9\"\n")
+	s.git("commit", "-qam", "future")
+	s.fails("unknown spec-version", "list")
+	s.fails("unknown spec-version", "check")
+}
+
+func TestAmbiguousPrefix(t *testing.T) {
+	s := initialized(t)
+	ids := []string{"abcd0000-0000-4000-8000-000000000001", "abcd0000-0000-4000-8000-000000000002"}
+	for _, id := range ids {
+		r := &repo.Requirement{ID: id, Status: "draft", Group: []string{}, Labels: []string{},
+			Content: map[string]any{"text": "t"}}
+		r.Log = []repo.Entry{{Prev: []string{}, Version: r.Version(), Message: "m",
+			Author: "A <a@example.org>", Date: time.Unix(0, 0).UTC(),
+			Set: map[string]any{"status": "draft", "group": []any{}, "labels": []any{},
+				"rationale": ""}}}
+		r.Log[0].ID, _ = r.Log[0].Hash()
+		s.write(repo.RequirementPath(id), string(repo.EncodeRequirement(r)))
+	}
+	s.git("add", ".")
+	s.git("commit", "-qm", "two")
+	s.fails("ambiguous requirement ID \"abcd\"", "show", "abcd")
+	s.fails(ids[1], "outdated", "abcd0000")
+	if out := s.ok("list"); !strings.Contains(out, ids[0]+":") {
+		t.Errorf("short IDs are not unique: %q", out)
+	}
+}
+
+func TestInit(t *testing.T) {
+	s := newSandbox(t)
+	s.dir = filepath.Dir(s.dir)
+	s.ok("init", "a/b")
+	s.dir = filepath.Join(s.dir, "a/b")
+	if got := s.git("ls-files"); got != "shall.toml\n" {
+		t.Errorf("files %q", got)
+	}
+
+	t.Run("no identity", func(t *testing.T) {
+		t.Setenv("GIT_AUTHOR_NAME", "")
+		s.dir = t.TempDir()
+		if code, _, _ := s.run("init", "new"); code != ExitFailed {
+			t.Fatalf("exit %d", code)
+		}
+		if entries, _ := os.ReadDir(s.dir); len(entries) != 0 {
+			t.Errorf("leftovers: %v", entries)
+		}
+	})
+}
+
+func TestUsage(t *testing.T) {
+	s := newSandbox(t)
+	s.dir = filepath.Dir(s.dir)
+	for _, args := range [][]string{{"--help"}, {"new", "-h"}} {
+		if out := s.ok(args...); !strings.Contains(out, "usage:") {
+			t.Errorf("%v: %q", args, out)
+		}
+	}
+	if code, _, errOut := s.run(); code != ExitFailed || !strings.Contains(errOut, "usage:") {
+		t.Errorf("no arguments: %d", code)
+	}
+	if code, _, errOut := s.run("list"); code != ExitFailed ||
+		!strings.Contains(errOut, "not a Shall repository") {
+		t.Errorf("outside: %d %q", code, errOut)
+	}
+}

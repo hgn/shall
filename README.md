@@ -414,7 +414,7 @@ standard is right. The project consists of:
 
 1. **The specification**, openly licensed, with its own version number recorded in each repository.
 2. **Test cases** with expected results, so that anyone can check their own implementation.
-3. **`shall`**, a single program without runtime dependencies other than Git.
+3. **`shall`**, a single program written in Go, without runtime dependencies other than Git.
 
 The project manages its own requirements with `shall`.
 
@@ -423,5 +423,5 @@ The project manages its own requirements with `shall`.
 - How author and agent can be overridden
 - Signed log entries for environments that need proof of who made a change
 - Moving a repository to a newer version of the specification
-- License and implementation language
+- License
 - Trademark check of the name before publication

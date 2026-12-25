@@ -1,0 +1,204 @@
+// Package repo reads, checks and writes the files of a Shall repository.
+package repo
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"shall/internal/canon"
+)
+
+// SpecVersion is the only specification version this implementation knows.
+const SpecVersion = "0.1"
+
+// Paths below the repository root.
+const (
+	ConfigFile      = "shall.toml"
+	RequirementsDir = "requirements"
+	requirementFile = "requirement.toml"
+	versionsDir     = "versions"
+)
+
+// DateFormat is the form of a log date inside the hash.
+const DateFormat = "2006-01-02T15:04:05Z"
+
+// Statuses lists the legal status values.
+var Statuses = []string{"draft", "active", "rejected", "retired"}
+
+// LinkTypes lists the legal link types.
+var LinkTypes = []string{"refines", "depends-on", "replaces"}
+
+// Field is the declaration of a custom field.
+type Field struct {
+	Type    string `json:"type"`
+	Default any    `json:"default"`
+	Content bool   `json:"content"`
+}
+
+// Remote is a declared partner.
+type Remote struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Commit string `json:"commit"`
+}
+
+// Config is the content of shall.toml.
+type Config struct {
+	SpecVersion string
+	Groups      [][]string
+	Labels      []string
+	Fields      map[string]Field
+	Remotes     []Remote
+}
+
+// HasGroup reports whether the group path is declared.
+func (c *Config) HasGroup(path []string) bool {
+	return slices.ContainsFunc(c.Groups, func(g []string) bool { return slices.Equal(g, path) })
+}
+
+// Link is a typed reference to one version of another requirement.
+type Link struct {
+	Type    string
+	Target  string // requirement ID
+	Version string
+}
+
+// Anchor returns "<uuid>:<version>" of the target.
+func (l Link) Anchor() string { return l.Target + ":" + l.Version }
+
+// String returns the form used in link-add and link-remove.
+func (l Link) String() string { return l.Type + " " + l.Anchor() }
+
+// Entry is one log entry.
+type Entry struct {
+	ID         string
+	Prev       []string
+	Version    string
+	Date       time.Time
+	Author     string
+	Agent      string
+	Message    string
+	LinkAdd    []string
+	LinkRemove []string
+	Set        map[string]any
+}
+
+// Table returns the entry without its ID, in the form that is hashed.
+func (e *Entry) Table() map[string]any {
+	t := map[string]any{
+		"prev":    anyList(e.Prev),
+		"version": e.Version,
+		"date":    e.Date.UTC().Format(DateFormat),
+		"author":  e.Author,
+		"message": e.Message,
+	}
+	if e.Agent != "" {
+		t["agent"] = e.Agent
+	}
+	if len(e.LinkAdd) > 0 {
+		t["link-add"] = anyList(e.LinkAdd)
+	}
+	if len(e.LinkRemove) > 0 {
+		t["link-remove"] = anyList(e.LinkRemove)
+	}
+	if len(e.Set) > 0 {
+		t["set"] = e.Set
+	}
+	return t
+}
+
+// Hash returns the ID the entry must have.
+func (e *Entry) Hash() (string, error) { return canon.Hash(e.Table()) }
+
+func anyList(s []string) []any {
+	l := make([]any, len(s))
+	for i, v := range s {
+		l[i] = v
+	}
+	return l
+}
+
+// Requirement is the content of one requirement directory.
+type Requirement struct {
+	ID        string
+	Status    string
+	Group     []string
+	Labels    []string
+	Rationale string
+	Fields    map[string]any // custom fields outside content
+	Content   map[string]any
+	Links     []Link
+	Log       []Entry
+
+	// Versions holds the files in versions/, keyed by file name without suffix.
+	Versions map[string]map[string]any
+}
+
+// Version returns the hash of the current content.
+func (r *Requirement) Version() string {
+	// Content only ever holds hashable types, the decoder enforces it.
+	h, err := canon.Hash(r.Content)
+	if err != nil {
+		return ""
+	}
+	return h
+}
+
+// Anchor returns the anchor of the current content.
+func (r *Requirement) Anchor() string { return r.ID + ":" + r.Version() }
+
+// Text returns content.text.
+func (r *Requirement) Text() string {
+	s, _ := r.Content["text"].(string)
+	return s
+}
+
+// LogVersions returns the distinct versions named in the log, oldest first.
+func (r *Requirement) LogVersions() []string {
+	var out []string
+	for _, e := range r.Log {
+		if !slices.Contains(out, e.Version) {
+			out = append(out, e.Version)
+		}
+	}
+	return out
+}
+
+// ContentOf returns the content of a version of this requirement.
+func (r *Requirement) ContentOf(version string) (map[string]any, bool) {
+	if version == r.Version() {
+		return r.Content, true
+	}
+	c, ok := r.Versions[version]
+	return c, ok
+}
+
+// Clone returns a copy that can be changed without affecting r. The log entries
+// themselves are shared because they are immutable.
+func (r *Requirement) Clone() *Requirement {
+	c := *r
+	c.Group = slices.Clone(r.Group)
+	c.Labels = slices.Clone(r.Labels)
+	c.Fields = maps.Clone(r.Fields)
+	c.Content = maps.Clone(r.Content)
+	c.Links = slices.Clone(r.Links)
+	c.Log = slices.Clone(r.Log)
+	c.Versions = maps.Clone(r.Versions)
+	return &c
+}
+
+// Repository is a parsed snapshot.
+type Repository struct {
+	Config       Config
+	Requirements map[string]*Requirement
+}
+
+// IDs returns all requirement IDs in sorted order.
+func (r *Repository) IDs() []string {
+	return slices.Sorted(maps.Keys(r.Requirements))
+}
+
+// JoinGroup returns the colon form of a group path.
+func JoinGroup(path []string) string { return strings.Join(path, ":") }
