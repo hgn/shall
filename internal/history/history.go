@@ -1,0 +1,382 @@
+// Package history compares the logs of a repository from commit to commit,
+// where they may only grow (section 7.1 of the specification).
+package history
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"shall/internal/repo"
+)
+
+// ErrMissing is returned for an object that is not there, as at the boundary of
+// a shallow clone.
+var ErrMissing = errors.New("object not found")
+
+// Objects reads Git objects.
+type Objects interface {
+	Get(id string) (kind string, data []byte, err error)
+}
+
+// Lost names what a state lacks compared with another one.
+type Lost struct {
+	ID      string
+	Missing bool     // the requirement is not there at all
+	Entries []string // log entry IDs
+}
+
+// state is what the files of one commit hold. Commits with the same files share
+// it.
+type state struct {
+	config bool // there is a shall.toml
+	valid  bool // no errors, partners aside
+	keys   map[string]string
+}
+
+// Commit is the verdict on one commit.
+type Commit struct {
+	ID      string
+	Parents []string
+	Sound   bool
+	Valid   bool
+	Lost    []Lost // compared with the nearest sound commits before it
+
+	// Ignored is set for a commit before the first one with a shall.toml.
+	Ignored bool
+	state   *state
+	nearest []*Commit // the commit itself if sound, else what it inherits
+}
+
+// History holds the verdicts on all commits that lead to the head.
+type History struct {
+	Head    *Commit
+	Commits map[string]*Commit
+	// Order lists the commits with every parent before its children.
+	Order []*Commit
+	// Incomplete is set if a parent of some commit is not there.
+	Incomplete bool
+
+	walker *walker
+}
+
+type walker struct {
+	objects Objects
+	cache   *repo.Cache
+	// Blobs and trees of the last two states read, see repo.Cache.
+	blobs, oldBlobs map[string][]byte
+	trees, oldTrees map[string][]entry
+	states          map[string]*state
+	// entries holds the log entry IDs of a requirement directory, by its key, as
+	// numbers: there are very many of them in a long history.
+	entries map[string][]uint32
+	numbers map[string]uint32
+	ids     []string
+}
+
+type entry struct{ mode, name, id string }
+
+// Walk judges all commits that lead to head.
+func Walk(objects Objects, head string) (*History, error) {
+	w := &walker{
+		objects: objects, cache: repo.NewCache(), blobs: map[string][]byte{},
+		trees: map[string][]entry{}, states: map[string]*state{},
+		entries: map[string][]uint32{}, numbers: map[string]uint32{},
+	}
+	h := &History{Commits: map[string]*Commit{}, walker: w}
+	type raw struct {
+		tree    string
+		parents []string
+	}
+	read := map[string]*raw{}
+	absent := map[string]bool{}
+	get := func(id string) (*raw, error) {
+		if c := read[id]; c != nil {
+			return c, nil
+		}
+		data, err := w.object(id, "commit")
+		if err != nil {
+			return nil, err
+		}
+		c := &raw{}
+		headers, _, _ := strings.Cut(string(data), "\n\n")
+		for _, line := range strings.Split(headers, "\n") {
+			if v, ok := strings.CutPrefix(line, "tree "); ok {
+				c.tree = v
+			}
+			if v, ok := strings.CutPrefix(line, "parent "); ok {
+				c.parents = append(c.parents, v)
+			}
+		}
+		read[id] = c
+		return c, nil
+	}
+
+	// Depth first without recursion, a history can be long.
+	for stack := []string{head}; len(stack) > 0; {
+		id := stack[len(stack)-1]
+		if h.Commits[id] != nil {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		c, err := get(id)
+		if err != nil {
+			return nil, err
+		}
+		var pending, parents []string
+		for _, p := range c.parents {
+			switch {
+			case absent[p]:
+			case h.Commits[p] != nil:
+				parents = append(parents, p)
+			default:
+				if _, err := get(p); errors.Is(err, ErrMissing) {
+					absent[p], h.Incomplete = true, true
+				} else if err != nil {
+					return nil, err
+				} else {
+					pending = append(pending, p)
+				}
+			}
+		}
+		if len(pending) > 0 {
+			stack = append(stack, pending...)
+			continue
+		}
+		commit, err := w.judge(h, id, c.tree, parents)
+		if err != nil {
+			return nil, fmt.Errorf("commit %.12s: %w", id, err)
+		}
+		h.Commits[id] = commit
+		h.Order = append(h.Order, commit)
+		stack = stack[:len(stack)-1]
+	}
+	h.Head = h.Commits[head]
+	return h, nil
+}
+
+func (w *walker) judge(h *History, id, tree string, parents []string) (*Commit, error) {
+	c := &Commit{ID: id, Parents: parents, Ignored: true}
+	s, err := w.state(tree)
+	if err != nil {
+		return nil, err
+	}
+	c.state = s
+	var before []*Commit
+	for _, p := range parents {
+		parent := h.Commits[p]
+		c.Ignored = c.Ignored && parent.Ignored
+		for _, n := range parent.nearest {
+			if !slices.Contains(before, n) {
+				before = append(before, n)
+			}
+		}
+	}
+	if s.config {
+		c.Ignored = false
+	}
+	if c.Ignored {
+		return c, nil
+	}
+	c.Valid = s.valid
+	c.Lost = w.lost(before, s)
+	c.Sound = c.Valid && len(c.Lost) == 0
+	c.nearest = before
+	if c.Sound {
+		c.nearest = []*Commit{c}
+	}
+	return c, nil
+}
+
+// lost compares a state with sound commits.
+func (w *walker) lost(sound []*Commit, s *state) []Lost {
+	found := map[string]*Lost{}
+	type lack struct {
+		id    string
+		entry uint32
+	}
+	seen := map[lack]bool{}
+	for _, c := range sound {
+		for id, key := range c.state.keys {
+			now, present := s.keys[id]
+			if present && now == key {
+				continue
+			}
+			have := map[uint32]bool{}
+			for _, e := range w.entries[now] {
+				have[e] = true
+			}
+			for _, e := range w.entries[key] {
+				if have[e] || seen[lack{id, e}] {
+					continue
+				}
+				seen[lack{id, e}] = true
+				if found[id] == nil {
+					found[id] = &Lost{ID: id, Missing: !present}
+				}
+				found[id].Entries = append(found[id].Entries, w.ids[e])
+			}
+		}
+	}
+	var out []Lost
+	for _, id := range slices.Sorted(maps.Keys(found)) {
+		out = append(out, *found[id])
+	}
+	return out
+}
+
+// LostBy reports what a new commit on top of the head with the files of target
+// would still lack. It is only sound if this is empty.
+func (h *History) LostBy(target *Commit) []Lost {
+	return h.walker.lost(h.Head.nearest, target.state)
+}
+
+func (w *walker) object(id, kind string) ([]byte, error) {
+	got, data, err := w.objects.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if got != kind {
+		return nil, fmt.Errorf("object %.12s is a %s, not a %s", id, got, kind)
+	}
+	return data, nil
+}
+
+// tree lists a tree object. An ID in it is binary and as long as the hash
+// function of the repository makes it.
+func (w *walker) tree(id string) ([]entry, error) {
+	if t, ok := w.trees[id]; ok {
+		return t, nil
+	}
+	if t, ok := w.oldTrees[id]; ok {
+		w.trees[id] = t
+		return t, nil
+	}
+	data, err := w.object(id, "tree")
+	if err != nil {
+		return nil, err
+	}
+	size := len(id) / 2
+	var out []entry
+	for len(data) > 0 {
+		header, rest, ok := bytes.Cut(data, []byte{0})
+		mode, name, ok2 := strings.Cut(string(header), " ")
+		if !ok || !ok2 || len(rest) < size {
+			return nil, fmt.Errorf("malformed tree %.12s", id)
+		}
+		out = append(out, entry{mode, name, fmt.Sprintf("%x", rest[:size])})
+		data = rest[size:]
+	}
+	w.trees[id] = out
+	return out, nil
+}
+
+// add puts a tree entry into the snapshot, directories expanded.
+func (w *walker) add(snap repo.Snapshot, path string, e entry) error {
+	switch {
+	case e.mode == "40000":
+		entries, err := w.tree(e.id)
+		if err != nil {
+			return err
+		}
+		for _, child := range entries {
+			if err := w.add(snap, path+"/"+child.name, child); err != nil {
+				return err
+			}
+		}
+	case strings.HasPrefix(e.mode, "100"):
+		data, ok := w.blobs[e.id]
+		if !ok {
+			data, ok = w.oldBlobs[e.id]
+		}
+		if !ok {
+			var err error
+			if data, err = w.object(e.id, "blob"); err != nil {
+				return err
+			}
+		}
+		w.blobs[e.id] = data
+		snap[path] = data
+	default:
+		snap[path] = nil // a link or a submodule
+	}
+	return nil
+}
+
+func (w *walker) state(tree string) (*state, error) {
+	root, err := w.tree(tree)
+	if err != nil {
+		return nil, err
+	}
+	var files []entry
+	signature := ""
+	for _, e := range root {
+		if slices.Contains(repo.Files, e.name) {
+			files = append(files, e)
+			signature += e.mode + " " + e.name + " " + e.id + "\n"
+		}
+	}
+	if s := w.states[signature]; s != nil {
+		return s, nil
+	}
+
+	w.oldBlobs, w.blobs = w.blobs, map[string][]byte{}
+	w.oldTrees, w.trees = w.trees, map[string][]entry{}
+	s := &state{keys: map[string]string{}}
+	snap := repo.Snapshot{}
+	keys := map[string]string{}
+	for _, e := range files {
+		s.config = s.config || e.name == repo.ConfigFile
+		if e.name == repo.RequirementsDir && e.mode == "40000" {
+			dirs, err := w.tree(e.id)
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range dirs {
+				if d.mode == "40000" {
+					keys[d.name] = d.id
+					s.keys[d.name] = d.name + " " + d.id
+				}
+			}
+		}
+		if err := w.add(snap, e.name, e); err != nil {
+			return nil, err
+		}
+	}
+	r, errs, err := repo.Validate(snap, keys, w.cache)
+	switch {
+	case errors.Is(err, repo.ErrSpecVersion):
+		// Not a state this implementation can judge, so never a reference.
+	case err != nil:
+		return nil, err
+	default:
+		s.valid = !slices.ContainsFunc(errs, func(f repo.Finding) bool {
+			return f.Code != "remote-missing"
+		})
+		for id, req := range r.Requirements {
+			key := s.keys[id]
+			if _, known := w.entries[key]; !known {
+				w.entries[key] = w.number(req.Log)
+			}
+		}
+	}
+	w.states[signature] = s
+	return s, nil
+}
+
+func (w *walker) number(log []repo.Entry) []uint32 {
+	out := make([]uint32, len(log))
+	for i, e := range log {
+		n, ok := w.numbers[e.ID]
+		if !ok {
+			n = uint32(len(w.ids))
+			w.numbers[e.ID] = n
+			w.ids = append(w.ids, e.ID)
+		}
+		out[i] = n
+	}
+	return out
+}

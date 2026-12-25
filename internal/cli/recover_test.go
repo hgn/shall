@@ -82,13 +82,14 @@ func (s *sandbox) watchOutside() func() {
 	s.t.Helper()
 	status := func() string {
 		return s.git("status", "--porcelain", "--ignored", "--", ".", ":(exclude,top)shall.toml",
-			":(exclude,top)requirements") + s.git("diff", "--cached", "--", "staged.txt")
+			":(exclude,top)requirements", ":(exclude,top)shall.index",
+			":(exclude,top).gitattributes") + s.git("diff", "--cached", "--", "staged.txt")
 	}
 	outside := func() map[string]string {
 		files := tree(s.t, s.dir)
 		for path := range files {
 			rel, _ := filepath.Rel(s.dir, path)
-			if rel == repo.ConfigFile || strings.HasPrefix(rel, "requirements"+"/") ||
+			if rel == repo.ConfigFile || rel == repo.IndexFile || rel == repo.AttributesFile || strings.HasPrefix(rel, "requirements"+"/") ||
 				rel == "requirements" {
 				delete(files, path)
 			}
@@ -129,6 +130,9 @@ func TestRecoverUncommitted(t *testing.T) {
 			s.git("add", "requirements/new")
 		}},
 		{"ignored file", func() { s.write("requirements/x.swp", "n") }},
+		{"index edited", func() { s.write("shall.index", "junk\n") }},
+		{"index deleted", func() { os.Remove(filepath.Join(s.dir, "shall.index")) }},
+		{"attributes edited", func() { s.write(".gitattributes", "* text\n") }},
 		{"deleted", func() { os.RemoveAll(filepath.Join(s.dir, "requirements", b)) }},
 		{"config deleted", func() { os.Remove(filepath.Join(s.dir, "shall.toml")) }},
 		{"everything removed", func() { s.git("rm", "-rq", "requirements", "shall.toml") }},
@@ -223,7 +227,9 @@ func TestRecoverInvalidCommits(t *testing.T) {
 
 // Symbolic links must never lead recover to files outside of the repository.
 func TestRecoverSymlinks(t *testing.T) {
-	for _, path := range []string{"requirements", "requirements/ID", "shall.toml"} {
+	for _, path := range []string{
+		"requirements", "requirements/ID", "shall.toml", "shall.index", ".gitattributes",
+	} {
 		for _, committed := range []bool{false, true} {
 			t.Run(path+map[bool]string{true: " committed"}[committed], func(t *testing.T) {
 				s := initialized(t)
@@ -244,7 +250,7 @@ func TestRecoverSymlinks(t *testing.T) {
 				}
 				want := tree(t, outside)
 				target := outside
-				if path == "shall.toml" {
+				if !strings.HasPrefix(path, "requirements") {
 					target = victim
 				}
 				if err := os.RemoveAll(link); err != nil {
@@ -287,12 +293,20 @@ func TestRecoverRefuses(t *testing.T) {
 		s.fails("no commit holds a valid", "recover", "--discard")
 		same(t, "unrelated repository", tree(t, s.dir), before)
 	})
-	t.Run("unknown spec-version", func(t *testing.T) {
+	t.Run("unknown spec-version is skipped", func(t *testing.T) {
 		s := initialized(t)
+		good := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+		config := s.read("shall.toml")
 		s.write("shall.toml", "spec-version = \"9\"\n")
-		s.fails("unknown spec-version", "recover", "--discard")
+		s.fails("--discard", "recover")
 		s.git("commit", "-qam", "future")
-		s.fails("unknown spec-version", "recover")
+		s.fails("unknown spec-version", "list")
+		if r := s.json(ExitOK, "recover"); r.Restored != good || r.Commit == nil {
+			t.Errorf("%+v", r)
+		}
+		if s.read("shall.toml") != config {
+			t.Error("not restored")
+		}
 	})
 	t.Run("nested repository is kept and named", func(t *testing.T) {
 		s := initialized(t)
@@ -318,4 +332,74 @@ func TestRecoverRefuses(t *testing.T) {
 			t.Errorf("%+v", r)
 		}
 	})
+}
+
+// The damage that only the index reveals.
+func TestRecoverWhatTheIndexReveals(t *testing.T) {
+	s := initialized(t)
+	a, _ := s.new("a")
+	before := s.read(repo.RequirementPath(a))
+	s.ok("modify", a, "--status", "active", "-m", "m")
+	s.new("b")
+	good := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+	valid := tree(t, s.dir)
+
+	damage := map[string]func(){
+		"requirement deleted": func() { os.RemoveAll(filepath.Join(s.dir, "requirements", a)) },
+		"log cut off":         func() { s.write(repo.RequirementPath(a), before) },
+		"index edited": func() {
+			lines := strings.SplitAfter(s.read("shall.index"), "\n")
+			s.write("shall.index", lines[0])
+		},
+	}
+	for name, do := range damage {
+		t.Run(name, func(t *testing.T) {
+			s.t = t
+			do()
+			s.git("add", "-A")
+			s.git("commit", "-qm", name)
+			bad := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+			r := s.json(ExitFindings, "check")
+			for _, f := range r.Errors {
+				if f.Code != "index" {
+					t.Errorf("finding %+v", f)
+				}
+			}
+			s.fails("index", "new", "--text", "c", "-m", "m")
+
+			// A dry run changes nothing and says the same.
+			status := s.git("rev-parse", "HEAD") + s.git("status", "--porcelain")
+			files := tree(t, s.dir)
+			dry := s.json(ExitOK, "recover", "--dry-run")
+			if dry.Commit != nil || len(dry.TakenBack) != 1 || dry.TakenBack[0] != bad {
+				t.Errorf("dry run %+v", dry)
+			}
+			same(t, "dry run", tree(t, s.dir), files)
+			if s.git("rev-parse", "HEAD")+s.git("status", "--porcelain") != status {
+				t.Error("the dry run changed the repository")
+			}
+			got := s.json(ExitOK, "recover")
+			if got.Commit == nil || got.Restored != dry.Restored || got.TakenBack[0] != bad {
+				t.Errorf("recover %+v", got)
+			}
+			same(t, name, tree(t, s.dir), valid)
+			s.ok("check")
+		})
+		if got := s.git("diff", good, "HEAD"); got != "" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+func TestRecoverDryRunKeepsUncommitted(t *testing.T) {
+	s := initialized(t)
+	s.write("requirements/x", "x")
+	s.write("shall.index", "junk")
+	before := tree(t, s.dir)
+	s.fails("--discard", "recover", "--dry-run")
+	out := s.ok("recover", "--dry-run", "--discard")
+	if !strings.Contains(out, "would be discarded: ?? requirements/x") {
+		t.Errorf("output %q", out)
+	}
+	same(t, "dry run", tree(t, s.dir), before)
 }

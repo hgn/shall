@@ -195,7 +195,7 @@ func TestThermostat(t *testing.T) {
 
 	s.ok("modify", sensor, "--status", "retired", "-m", "gone")
 	r = s.json(ExitFindings, "outdated", frostAnchor, sensorAnchor[:45])
-	if len(r.Outdated) != 2 || r.Current != 0.0 || len(r.Compared) != 40 {
+	if len(r.Outdated) != 2 || r.Current != 0.0 || len(r.Compared) != 40 /* sha1 */ {
 		t.Fatalf("outdated: %+v", r)
 	}
 	if got := strings.Join(r.Outdated[0].Results, ","); got != "changed" {
@@ -370,8 +370,6 @@ func TestNothingToChange(t *testing.T) {
 	for _, args := range [][]string{
 		{"modify", a, "--text", " a ", "--status", "draft", "--formal", "", "-m", "m"},
 		{"link", a, "refines", b, "-m", "m"},
-		{"unlink", b, "refines", a, "-m", "m"},
-		{"detach", a, "nothing", "-m", "m"},
 		{"label", "add", "hlr"},
 		{"label", "remove", "llr"},
 		{"field", "remove", "x-none"},
@@ -383,6 +381,8 @@ func TestNothingToChange(t *testing.T) {
 			t.Errorf("%v: %d %s%s", args, code, out, errOut)
 		}
 	}
+	s.fails("there is no refines link", "unlink", b, "refines", a, "-m", "m")
+	s.fails("there is no attachment", "detach", a, "nothing", "-m", "m")
 	if s.git("rev-parse", "HEAD") != head {
 		t.Error("a commit was made")
 	}
@@ -485,15 +485,16 @@ func TestRetiredField(t *testing.T) {
 		"--default", "true")
 	s.fails("another type or place", "field", "add", "x-safety", "--type", "boolean",
 		"--default", "false")
-	s.ok("field", "add", "x-team", "--type", "string", "--default", "none")
+	s.fails("with the default", "field", "add", "x-team", "--type", "string", "--default", "none")
+	s.ok("field", "add", "x-team", "--type", "string", "--default", "")
 	if got := s.json(ExitOK, "show", a).Requirement["x-team"]; got != "net" {
 		t.Errorf("revived value %v", got)
 	}
-	if got := s.json(ExitOK, "show", b).Requirement["x-team"]; got != "none" {
+	if got := s.json(ExitOK, "show", b).Requirement["x-team"]; got != "" {
 		t.Errorf("revived default %v", got)
 	}
 	s.ok("modify", b, "--x-team", "v", "-m", "m")
-	s.fails("another default", "field", "add", "x-team", "--type", "string", "--default", "")
+	s.fails("with the default", "field", "add", "x-team", "--type", "string", "--default", "x")
 }
 
 func TestStdinAuthorAndAgent(t *testing.T) {
@@ -558,6 +559,7 @@ func TestUnknownSpecVersion(t *testing.T) {
 func TestAmbiguousPrefix(t *testing.T) {
 	s := initialized(t)
 	ids := []string{"abcd0000-0000-4000-8000-000000000001", "abcd0000-0000-4000-8000-000000000002"}
+	heads := map[string]string{}
 	for _, id := range ids {
 		r := &repo.Requirement{ID: id, Status: "draft", Group: []string{}, Labels: []string{},
 			Content: map[string]any{"text": "t"}}
@@ -567,7 +569,9 @@ func TestAmbiguousPrefix(t *testing.T) {
 				"rationale": ""}}}
 		r.Log[0].ID, _ = r.Log[0].Hash()
 		s.write(repo.RequirementPath(id), string(repo.EncodeRequirement(r)))
+		heads[id] = r.Log[0].ID
 	}
+	s.write(repo.IndexFile, string(repo.EncodeIndex(heads)))
 	s.git("add", ".")
 	s.git("commit", "-qm", "two")
 	s.fails("ambiguous requirement ID \"abcd\"", "show", "abcd")
@@ -583,7 +587,7 @@ func TestInit(t *testing.T) {
 	s.dir = tmp
 	s.ok("init", "a/b")
 	s.dir = filepath.Join(tmp, "a/b")
-	if got := s.git("ls-files"); got != ".gitattributes\nshall.toml\n" {
+	if got := s.git("ls-files"); got != ".gitattributes\nshall.index\nshall.toml\n" {
 		t.Errorf("files %q", got)
 	}
 	if got := s.read(".gitattributes"); got != "* -text\n" {
@@ -613,27 +617,53 @@ func TestInit(t *testing.T) {
 		s.write("staged", "x")
 		s.git("add", "staged")
 		s.ok("init")
-		if got := s.git("ls-tree", "--name-only", "HEAD"); got != ".gitattributes\nshall.toml\n" {
+		if got := s.git("ls-tree", "--name-only", "HEAD"); got != ".gitattributes\nshall.index\nshall.toml\n" {
 			t.Errorf("committed %q", got)
 		}
 		if got := s.git("status", "--porcelain"); got != "A  staged\n" {
 			t.Errorf("status %q", got)
 		}
 	})
-	t.Run("own attributes", func(t *testing.T) {
+	t.Run("own attributes are extended", func(t *testing.T) {
 		repository(t)
-		s.write(".gitattributes", "*.png binary\n")
-		if code, _, errOut := s.run("init"); code != ExitFailed ||
-			!strings.Contains(errOut, "add the line") {
-			t.Fatalf("exit %d %s", code, errOut)
-		}
-		if got := s.read(".gitattributes"); got != "*.png binary\n" {
-			t.Errorf("rewritten: %q", got)
-		}
-		s.write(".gitattributes", "*.png binary\n* -text\n")
+		s.write(".gitattributes", "*.png binary")
 		s.ok("init")
 		if got := s.read(".gitattributes"); got != "*.png binary\n* -text\n" {
+			t.Errorf("attributes %q", got)
+		}
+		if got := s.git("status", "--porcelain"); got != "" {
+			t.Errorf("status %q", got)
+		}
+	})
+	t.Run("conflicting attributes", func(t *testing.T) {
+		repository(t)
+		s.write(".gitattributes", "* text=auto\n")
+		if code, _, errOut := s.run("init"); code != ExitFailed ||
+			!strings.Contains(errOut, "gitattributes") {
+			t.Fatalf("exit %d %s", code, errOut)
+		}
+		if got := s.read(".gitattributes"); got != "* text=auto\n" {
 			t.Errorf("rewritten: %q", got)
+		}
+	})
+	t.Run("failed commit keeps staged attributes", func(t *testing.T) {
+		repository(t)
+		s.write(".gitattributes", "*.png binary\n")
+		s.git("add", ".gitattributes")
+		s.write(".gitattributes", "*.png binary\n*.jpg binary\n")
+		s.write(".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n")
+		os.Chmod(filepath.Join(s.dir, ".git/hooks/pre-commit"), 0o755)
+		if code, _, _ := s.run("init"); code != ExitFailed {
+			t.Fatalf("exit %d", code)
+		}
+		if got := s.git("show", ":.gitattributes"); got != "*.png binary\n" {
+			t.Errorf("index %q", got)
+		}
+		if got := s.read(".gitattributes"); got != "*.png binary\n*.jpg binary\n" {
+			t.Errorf("file %q", got)
+		}
+		if got := s.git("status", "--porcelain"); got != "AM .gitattributes\n" {
+			t.Errorf("status %q", got)
 		}
 	})
 	t.Run("no identity", func(t *testing.T) {
@@ -662,5 +692,57 @@ func TestUsage(t *testing.T) {
 	if code, _, errOut := s.run("list"); code != ExitFailed ||
 		!strings.Contains(errOut, "not a Shall repository") {
 		t.Errorf("outside: %d %q", code, errOut)
+	}
+}
+
+func TestObjectFormats(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			s := newSandbox(t)
+			// Neither the configuration nor the environment decides.
+			other := map[string]string{"sha1": "sha256", "sha256": "sha1"}[format]
+			global := filepath.Join(filepath.Dir(s.dir), "gitconfig")
+			if err := os.WriteFile(global,
+				[]byte("[init]\n\tdefaultObjectFormat = "+other+"\n"), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GIT_CONFIG_GLOBAL", global)
+			t.Setenv("GIT_DEFAULT_HASH", other)
+			if format == "sha1" {
+				s.ok("init", s.dir)
+			} else {
+				s.ok("init", s.dir, "--object-format", format)
+			}
+			if got := s.git("rev-parse", "--show-object-format"); got != format+"\n" {
+				t.Fatalf("object format %q", got)
+			}
+			s.fails("cannot be changed", "init", "--object-format", other)
+			s.ok("init")
+
+			// Everything that handles commit or blob IDs.
+			length := map[string]int{"sha1": 40, "sha256": 64}[format]
+			a, anchor := s.new("a")
+			s.write("p.png", picture)
+			s.ok("attach", a, "p.png", "--content", "--description", "d", "-m", "m")
+			head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+			r := s.json(ExitFindings, "outdated", anchor)
+			if r.Compared != head || len(head) != length {
+				t.Errorf("compared with %q", r.Compared)
+			}
+			before := strings.TrimSpace(s.git("rev-parse", "HEAD~1"))
+			s.ok("outdated", "--against", before[:8], anchor)
+
+			if err := os.RemoveAll(filepath.Join(s.dir, "requirements", a)); err != nil {
+				t.Fatal(err)
+			}
+			s.git("commit", "-qam", "plain git")
+			got := s.json(ExitOK, "recover")
+			if got.Restored != head || got.Commit == nil || len(*got.Commit) != length {
+				t.Errorf("recover: %+v", got)
+			}
+			s.ok("check")
+			// Reading trees depends on the length of the IDs.
+			s.history(ExitOK)
+		})
 	}
 }

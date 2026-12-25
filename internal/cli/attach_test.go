@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/base64"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,18 +115,24 @@ func TestAttachments(t *testing.T) {
 	s.fails("read the file", "attach", a, "missing.png", "--description", "d", "-m", "m")
 }
 
-func TestAttachmentWithoutAttributes(t *testing.T) {
-	s := initialized(t)
-	s.git("config", "core.autocrlf", "input")
-	s.git("rm", "-q", ".gitattributes")
-	s.git("commit", "-qm", "no attributes")
-	a, _ := s.new("a")
-	s.write("t.txt", "one\r\ntwo\r\n")
-	s.ok("attach", a, "t.txt", "--description", "d", "-m", "m")
-	got := s.git("cat-file", "blob", "HEAD:"+repo.AttachmentPath(a,
-		repo.FileHash([]byte("one\r\ntwo\r\n"))))
-	if got != "one\r\ntwo\r\n" {
-		t.Errorf("committed %q", got)
+// Rules outside of the repository can still make Git change what it stores.
+func TestConversionOutsideOfTheRepository(t *testing.T) {
+	for name, setup := range map[string]func(s *sandbox){
+		"info attributes": func(s *sandbox) {
+			s.write(".git/info/attributes", "* text eol=lf\n")
+		},
+		"filter": func(s *sandbox) {
+			s.write(".git/info/attributes", "requirements/*/attachments/* filter=upper\n")
+			s.git("config", "filter.upper.clean", "tr a-z A-Z")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := initialized(t)
+			a, _ := s.new("a")
+			setup(s)
+			s.write("t.txt", "one\r\ntwo\r\n")
+			s.fails("git would store", "attach", a, "t.txt", "--description", "d", "-m", "m")
+		})
 	}
 }
 
@@ -142,9 +149,8 @@ func TestAttachmentDamage(t *testing.T) {
 		t.Errorf("check: %+v", r.Errors)
 	}
 	// Reading still succeeds, but says so.
-	for _, args := range [][]string{
-		{"show", a}, {"show", a, "--attachment", "p"}, {"list"},
-	} {
+	s.fails("does not match its hash", "show", a, "--attachment", "p")
+	for _, args := range [][]string{{"show", a}, {"list"}} {
 		r := s.json(ExitOK, args...)
 		if len(r.Errors) != 1 || r.Errors[0].Code != "attachment-hash" || r.Errors[0].IDs[0] != a {
 			t.Errorf("%v: %+v", args, r.Errors)
@@ -176,5 +182,29 @@ func TestBinaryNotToTerminal(t *testing.T) {
 		if got := attachmentName(name); got != want {
 			t.Errorf("attachmentName(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The built in table has to be the one of Appendix B.
+func TestMediaTypesOfSpec(t *testing.T) {
+	spec, err := os.ReadFile("../../spec.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(spec), "## Appendix B")
+	table, _, _ = strings.Cut(table, "## Appendix C")
+	want := map[string]string{}
+	for _, line := range strings.Split(table, "\n") {
+		cells := strings.Split(line, "|")
+		if len(cells) != 4 || !strings.Contains(cells[2], "/") {
+			continue
+		}
+		typ := strings.Trim(cells[2], " `")
+		for _, ext := range strings.Split(cells[1], ",") {
+			want["."+strings.Trim(ext, " `")] = typ
+		}
+	}
+	if !maps.Equal(want, mediaTypes) {
+		t.Errorf("table %v, spec %v", mediaTypes, want)
 	}
 }

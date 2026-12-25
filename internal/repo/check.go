@@ -28,35 +28,56 @@ func finding(code, message string, ids ...string) Finding {
 	return Finding{Code: code, Message: message, IDs: list}
 }
 
-// Load decodes a snapshot and runs all checks.
+// Load decodes a snapshot and runs all checks. Problems with the files are
+// returned as findings; the repository then holds what could be read. The error
+// is only set for a repository that must not be worked on at all.
 func Load(snap Snapshot) (r *Repository, errs, notices []Finding, err error) {
-	r, errs, err = Decode(snap)
+	r, errs, directories, err := check(snap, nil, nil)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// Checking half parsed files would only produce follow-up noise.
-	broken := map[string]bool{}
-	for _, f := range errs {
-		if f.Code == "format" {
-			for _, id := range f.IDs {
-				broken[id] = true
-			}
+	for _, id := range r.IDs() {
+		if !broken(directories[id]) {
+			notices = append(notices, r.notices(r.Requirements[id])...)
 		}
 	}
+	return r, errs, notices, nil
+}
+
+// Validate is Load without the notices, for reading many snapshots: the
+// requirement directories that keys names are taken from the cache.
+func Validate(snap Snapshot, keys map[string]string, cache *Cache) (
+	*Repository, []Finding, error,
+) {
+	r, errs, _, err := check(snap, keys, cache)
+	return r, errs, err
+}
+
+func broken(d *directory) bool {
+	return slices.ContainsFunc(d.decode, func(f Finding) bool { return f.Code == "format" })
+}
+
+func check(snap Snapshot, keys map[string]string, cache *Cache) (
+	*Repository, []Finding, map[string]*directory, error,
+) {
+	r, errs, directories, err := decode(snap, keys, cache)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	errs = append(errs, r.checkConfig()...)
+	errs = append(errs, checkAttributes(snap)...)
+	errs = append(errs, r.checkIndex(snap)...)
 	for _, id := range r.IDs() {
-		if broken[id] {
+		if broken(directories[id]) {
 			continue
 		}
 		req := r.Requirements[id]
 		errs = append(errs, r.checkDeclared(req)...)
-		errs = append(errs, checkLog(req)...)
-		errs = append(errs, checkFiles(req)...)
+		errs = append(errs, directories[id].local...)
 		errs = append(errs, r.checkLinks(req)...)
-		notices = append(notices, r.notices(req)...)
 	}
 	errs = append(errs, r.checkCycles()...)
-	return r, errs, notices, nil
+	return r, errs, directories, nil
 }
 
 // RemoteFindings reports the partners, which this prototype cannot fetch.

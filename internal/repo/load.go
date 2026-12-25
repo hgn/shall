@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-// ReadDir takes a snapshot of the working tree below root.
+// ReadDir takes a snapshot of the files of the format below root.
 func ReadDir(root string) (Snapshot, error) {
 	snap := Snapshot{}
 	read := func(path string, d fs.DirEntry, err error) error {
@@ -34,7 +34,7 @@ func ReadDir(root string) (Snapshot, error) {
 		snap[filepath.ToSlash(rel)] = data
 		return nil
 	}
-	for _, top := range []string{ConfigFile, RequirementsDir} {
+	for _, top := range Files {
 		if err := filepath.WalkDir(filepath.Join(root, top), read); err != nil {
 			return nil, fmt.Errorf("read repository: %w", err)
 		}

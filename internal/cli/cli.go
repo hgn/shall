@@ -43,11 +43,11 @@ read:
   show <id or anchor> --attachment <name>
   list [--group <group>] [--labels <labels>]
   diff <anchor> <anchor>
-  check
+  check [--history]
   outdated [--against <commit or branch>] <anchor>... | -
 
 write:
-  init [<directory>]
+  init [<directory>] [--object-format sha1|sha256]
   new --text <text> [<field option>]... -m <message>
   modify <id> <field option>... -m <message>
   link <id> refines|depends-on|replaces <id> -m <message>
@@ -58,7 +58,7 @@ write:
   group [add|remove <group>]
   label [add|remove <label>]
   field [add <name> --type <type> --default <value> [--content] | remove <name>]
-  recover [--discard]
+  recover [--history] [--discard] [--dry-run]
 
 field options: --text --formal --formal-language --status --group --labels --rationale
                --x-...
@@ -97,7 +97,7 @@ type command struct {
 }
 
 var commands = map[string]command{
-	"init":   {run: runInit, flags: []string{"-m"}},
+	"init":   {run: runInit, flags: []string{"-m", "--object-format"}},
 	"new":    {run: runNew, flags: []string{"-m"}, fields: true},
 	"modify": {run: runModify, flags: []string{"-m"}, fields: true},
 	"link":   {run: runLink, flags: []string{"-m"}},
@@ -109,11 +109,12 @@ var commands = map[string]command{
 	"label":  {run: runLabel, flags: []string{"-m"}},
 	"field": {run: runField, flags: []string{
 		"-m", "--type", "--default", "--content"}},
-	"recover":  {run: runRecover, flags: []string{"-m", "--discard"}},
+	"recover": {run: runRecover, flags: []string{
+		"-m", "--discard", "--dry-run", "--history"}},
 	"show":     {run: runShow, flags: []string{"--log", "--versions", "--attachment"}},
 	"list":     {run: runList, flags: []string{"--group", "--labels", "--filter"}},
 	"diff":     {run: runDiff},
-	"check":    {run: runCheck},
+	"check":    {run: runCheck, flags: []string{"--history"}},
 	"outdated": {run: runOutdated, flags: []string{"--against"}},
 }
 
@@ -123,8 +124,8 @@ var options = map[string]bool{
 	"-m": true, "--text": true, "--formal": true, "--formal-language": true,
 	"--status": true, "--group": true, "--labels": true, "--rationale": true,
 	"--description": true, "--name": true, "--type": true, "--default": true,
-	"--attachment": true, "--filter": true, "--against": true,
-	"--content": false, "--discard": false, "--log": false, "--versions": false,
+	"--attachment": true, "--filter": true, "--against": true, "--object-format": true,
+	"--content": false, "--discard": false, "--dry-run": false, "--history": false, "--log": false, "--versions": false,
 	"--json": false, "--help": false, "-h": false,
 }
 

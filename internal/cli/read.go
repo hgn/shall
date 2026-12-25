@@ -171,6 +171,10 @@ func (in *invocation) showAttachment(req *repo.Requirement, content map[string]a
 		return nil, &failure{message: "the file of the attachment does not exist",
 			errors: in.warnings}
 	}
+	if repo.FileHash(data) != a.Hash {
+		return nil, &failure{message: fmt.Sprintf("the file of attachment %q does not match "+
+			"its hash", name), errors: in.warnings}
+	}
 	if in.env.Terminal && !in.has("--json") && !isText(data) {
 		return nil, failf("%q is binary, redirect the output to a file", name)
 	}
@@ -492,7 +496,7 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 }
 
 func runCheck(ctx context.Context, in *invocation) (*result, error) {
-	if err := in.wantArgs(0, 0, "check"); err != nil {
+	if err := in.wantArgs(0, 0, "check [--history]"); err != nil {
 		return nil, err
 	}
 	git, err := root(ctx, in.env)
@@ -506,6 +510,15 @@ func runCheck(ctx context.Context, in *invocation) (*result, error) {
 	r, errs, notices, err := repo.Load(snap)
 	if err != nil {
 		return nil, err
+	}
+	if in.has("--history") && git.HasCommits(ctx) {
+		h, err := walkHistory(ctx, git)
+		if err != nil {
+			return nil, err
+		}
+		historyErrs, historyNotices := historyFindings(h)
+		errs = append(errs, historyErrs...)
+		notices = append(notices, historyNotices...)
 	}
 	res := newResult()
 	res.json["errors"] = append([]repo.Finding{}, errs...)
@@ -610,7 +623,7 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
-	snap, err := git.Tree(ctx, commit, repo.ConfigFile, repo.RequirementsDir)
+	snap, err := git.Tree(ctx, commit, repo.Files...)
 	if err != nil {
 		return nil, err
 	}

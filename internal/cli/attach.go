@@ -164,6 +164,10 @@ func runDetach(ctx context.Context, in *invocation) (*result, error) {
 		if err != nil {
 			return err
 		}
+		if !slices.ContainsFunc(repo.ContentAttachments(old.Content), named(name)) &&
+			!slices.ContainsFunc(old.Attachments, named(name)) {
+			return failf("there is no attachment %q", name)
+		}
 		req := old.Clone()
 		repo.SetContentAttachments(req.Content,
 			slices.DeleteFunc(repo.ContentAttachments(req.Content), named(name)))

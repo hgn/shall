@@ -62,10 +62,16 @@ func TopLevel(ctx context.Context, dir string) (Repo, error) {
 	return Repo{top}, nil
 }
 
-// Init creates a Git repository in the existing directory.
-func (r Repo) Init(ctx context.Context) error {
-	_, err := r.run(ctx, "", "init", "--quiet")
+// Init creates a Git repository in the existing directory. The object format is
+// always given, so that the user's configuration does not decide it.
+func (r Repo) Init(ctx context.Context, objectFormat string) error {
+	_, err := r.run(ctx, "", "init", "--quiet", "--object-format="+objectFormat)
 	return err
+}
+
+// ObjectFormat returns the hash function of the repository.
+func (r Repo) ObjectFormat(ctx context.Context) (string, error) {
+	return r.line(ctx, "rev-parse", "--show-object-format")
 }
 
 // Author returns the Git author as "Name <email>" and the author date.
@@ -257,7 +263,8 @@ func (r Repo) Restore(ctx context.Context, discard bool, paths ...string) error 
 			return err
 		}
 	}
-	var present []string // git restore rejects a path that matches nothing
+	// One path at a time, in the given order, so that attributes can be put back
+	// before the files they apply to.
 	for _, p := range paths {
 		inIndex, err := r.run(ctx, "", "ls-files", "--", p)
 		if err != nil {
@@ -267,16 +274,16 @@ func (r Repo) Restore(ctx context.Context, discard bool, paths ...string) error 
 		if err != nil {
 			return err
 		}
-		if len(inIndex) > 0 || len(inHead) > 0 {
-			present = append(present, p)
+		if len(inIndex) == 0 && len(inHead) == 0 {
+			continue // git restore rejects a path that matches nothing
+		}
+		_, err = r.run(ctx, "", "restore", "--quiet", "--source=HEAD", "--staged", "--worktree",
+			"--", p)
+		if err != nil {
+			return err
 		}
 	}
-	if len(present) == 0 {
-		return nil
-	}
-	_, err := r.run(ctx, "", append([]string{"restore", "--quiet", "--source=HEAD", "--staged",
-		"--worktree", "--"}, present...)...)
-	return err
+	return nil
 }
 
 // Commit writes the files and commits exactly them. On failure the files and the
@@ -288,6 +295,11 @@ func (r Repo) Commit(ctx context.Context, files map[string][]byte, message strin
 	previous := map[string][]byte{}
 	var createdDirs []string
 	staged, committed := false, false
+	// The index entries as they are now, to put them back exactly.
+	entries, err := r.run(ctx, "", append([]string{"ls-files", "--stage", "-z", "--"}, paths...)...)
+	if err != nil {
+		return "", err
+	}
 	for p := range files {
 		paths = append(paths, p)
 	}
@@ -299,14 +311,13 @@ func (r Repo) Commit(ctx context.Context, files map[string][]byte, message strin
 		ctx := context.WithoutCancel(ctx)
 		var errs []error
 		if staged {
-			_, e := r.run(ctx, "", append([]string{"reset", "--quiet", "--"}, paths...)...)
+			_, e := r.run(ctx, "", append([]string{"update-index", "--force-remove", "--"},
+				paths...)...)
+			if e == nil && len(entries) > 0 {
+				_, e = r.run(ctx, string(entries), "update-index", "-z", "--index-info")
+			}
 			if e != nil {
-				// There is no HEAD to reset to before the first commit.
-				_, e2 := r.run(ctx, "", append([]string{"rm", "--cached", "--quiet",
-					"--ignore-unmatch", "--"}, paths...)...)
-				if e2 != nil {
-					errs = append(errs, e, e2)
-				}
+				errs = append(errs, e)
 			}
 		}
 		for p, old := range previous {
@@ -349,6 +360,9 @@ func (r Repo) Commit(ctx context.Context, files map[string][]byte, message strin
 		return "", err
 	}
 	staged = true
+	if err = r.verifyStaged(ctx, files); err != nil {
+		return "", err
+	}
 	// Naming the paths keeps anything else that is staged out of the commit.
 	args := append([]string{"commit", "--quiet", "--cleanup=verbatim", "-F", "-", "--"}, paths...)
 	if _, err = r.run(ctx, message, args...); err != nil {
@@ -356,6 +370,27 @@ func (r Repo) Commit(ctx context.Context, files map[string][]byte, message strin
 	}
 	committed = true
 	return r.line(context.WithoutCancel(ctx), "rev-parse", "HEAD")
+}
+
+// verifyStaged fails if Git changed a file on the way into the index, which a
+// filter or a rule outside of .gitattributes can still make it do.
+func (r Repo) verifyStaged(ctx context.Context, files map[string][]byte) error {
+	for p, data := range files {
+		staged, err := r.run(ctx, "", "ls-files", "--stage", "--", p)
+		if err != nil {
+			return err
+		}
+		want, err := r.run(ctx, string(data), "hash-object", "--no-filters", "--stdin")
+		if err != nil {
+			return err
+		}
+		fields := strings.Fields(string(staged))
+		if len(fields) < 2 || fields[1] != strings.TrimSpace(string(want)) {
+			return fmt.Errorf("git would store %s changed, look for filters and attributes "+
+				"outside of the repository", p)
+		}
+	}
+	return nil
 }
 
 // MkdirAll is os.MkdirAll that returns the directories it created, outermost

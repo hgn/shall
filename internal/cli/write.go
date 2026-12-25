@@ -30,6 +30,7 @@ type mutation struct {
 	message string
 
 	changed []change
+	heads   map[string]string // the new head of the log of every changed requirement
 	// refusal heads the report if the result does not pass the checks.
 	refusal string
 }
@@ -78,7 +79,7 @@ func (in *invocation) write(ctx context.Context, message string,
 		return nil, err
 	}
 	defer unlock()
-	if err := checkClean(ctx, git); err != nil {
+	if err := checkClean(ctx, git, scope...); err != nil {
 		return nil, err
 	}
 	snap, err := repo.ReadDir(git.Dir)
@@ -95,6 +96,7 @@ func (in *invocation) write(ctx context.Context, message string,
 	}
 
 	m := &mutation{repo: before, snap: snap, files: map[string][]byte{}, message: message,
+		heads:   map[string]string{},
 		refusal: "the result would be invalid, nothing was changed"}
 	if m.author, m.date, err = git.Author(ctx); err != nil {
 		return nil, err
@@ -107,6 +109,12 @@ func (in *invocation) write(ctx context.Context, message string,
 	}
 	if err := mutate(m); err != nil {
 		return nil, err
+	}
+
+	if len(m.changed) > 0 {
+		heads := before.Heads()
+		maps.Copy(heads, m.heads)
+		m.files[repo.IndexFile] = repo.EncodeIndex(heads)
 	}
 
 	after := maps.Clone(snap)
@@ -142,15 +150,16 @@ func (in *invocation) commitMessage(message string) string {
 	return message + "\n"
 }
 
-// scope is what Shall keeps its data in.
-var scope = []string{repo.ConfigFile, repo.RequirementsDir}
+// scope is what Shall keeps its data in. The attributes come first, see
+// gitx.Repo.Restore.
+var scope = []string{repo.AttributesFile, repo.ConfigFile, repo.IndexFile, repo.RequirementsDir}
 
 // checkClean fails if a write command must not run.
-func checkClean(ctx context.Context, git gitx.Repo) error {
+func checkClean(ctx context.Context, git gitx.Repo, paths ...string) error {
 	if err := git.CheckPending(ctx); err != nil {
 		return err
 	}
-	changes, err := git.Changes(ctx, scope...)
+	changes, err := git.Changes(ctx, paths...)
 	if err != nil {
 		return err
 	}
@@ -226,6 +235,7 @@ func (m *mutation) put(old, cur *repo.Requirement) error {
 	cur.Log = append(cur.Log, entry)
 	m.files[repo.RequirementPath(cur.ID)] = repo.EncodeRequirement(cur)
 	m.changed = append(m.changed, c)
+	m.heads[cur.ID] = id
 	return nil
 }
 
@@ -534,7 +544,8 @@ func (in *invocation) changeLink(ctx context.Context, remove bool) (*result, err
 		})
 		if remove {
 			if i < 0 {
-				return nil
+				return failf("there is no %s link from %s to %s", typ,
+					m.repo.ShortID(req.ID), m.repo.ShortID(target.ID))
 			}
 			if version != "" && version != req.Links[i].Version {
 				return failf("the link points to %s, not to %s",
@@ -769,12 +780,13 @@ func runField(ctx context.Context, in *invocation) (*result, error) {
 			c.Fields[name] = field
 		case old.Type != field.Type || old.Content != field.Content:
 			return false, failf("field %q is already declared with another type or place", name)
+		case old.Default != field.Default:
+			return false, failf("field %q is already declared with the default %#v",
+				name, old.Default)
 		case old.Retired:
-			c.Fields[name] = field // brought back, with the default given now
-		case old == field:
-			return false, nil
+			c.Fields[name] = field // brought back
 		default:
-			return false, failf("field %q is already declared with another default", name)
+			return false, nil
 		}
 		return true, nil
 	})
@@ -817,8 +829,27 @@ func enclosing(ctx context.Context, dir string) (gitx.Repo, bool) {
 }
 
 func runInit(ctx context.Context, in *invocation) (res *result, err error) {
-	if err := in.wantArgs(0, 1, "init [<directory>]"); err != nil {
+	if err := in.wantArgs(0, 1, "init [<directory>] [--object-format sha1|sha256]"); err != nil {
 		return nil, err
+	}
+	format, hasFormat := in.flag("--object-format")
+	if !hasFormat {
+		format = "sha1"
+	}
+	if format != "sha1" && format != "sha256" {
+		return nil, failf("unknown object format %q, use sha1 or sha256", format)
+	}
+	// An existing repository keeps its format, asking for another one fails.
+	sameFormat := func(git gitx.Repo) error {
+		have, err := git.ObjectFormat(ctx)
+		if err != nil {
+			return err
+		}
+		if hasFormat && have != format {
+			return failf("%s is a %s repository already, its object format cannot be changed",
+				git.Dir, have)
+		}
+		return nil
 	}
 	message, err := in.message(false)
 	if err != nil {
@@ -836,6 +867,9 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 		_, err := os.Stat(filepath.Join(outer.Dir, repo.ConfigFile))
 		switch {
 		case err == nil:
+			if err := sameFormat(outer); err != nil {
+				return nil, err
+			}
 			fmt.Fprintln(in.env.Stderr, "shall: already a Shall repository, nothing to change")
 			return res, nil
 		case !errors.Is(err, fs.ErrNotExist):
@@ -865,7 +899,7 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	if top, e := gitx.TopLevel(ctx, dir); e != nil || top.Dir != dir {
 		gitDir := filepath.Join(dir, ".git")
 		_, statErr := os.Lstat(gitDir)
-		if err := git.Init(ctx); err != nil {
+		if err := git.Init(ctx, format); err != nil {
 			return nil, err
 		}
 		// Only what was made here may be removed again, never an existing .git
@@ -878,12 +912,17 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 			}()
 		}
 	}
+	if err := sameFormat(git); err != nil {
+		return nil, err
+	}
 	unlock, err := git.Lock(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	if err := checkClean(ctx, git); err != nil {
+	// An existing .gitattributes is extended, committed or not.
+	if err := checkClean(ctx, git, repo.ConfigFile, repo.IndexFile,
+		repo.RequirementsDir); err != nil {
 		return nil, err
 	}
 	if _, err := os.Lstat(filepath.Join(dir, repo.RequirementsDir)); !errors.Is(err, fs.ErrNotExist) {
@@ -893,15 +932,25 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	if _, _, err := git.Author(ctx); err != nil {
 		return nil, err
 	}
-	attributes, err := gitAttributes(filepath.Join(dir, ".gitattributes"))
+	attributes, err := extendAttributes(filepath.Join(dir, repo.AttributesFile))
 	if err != nil {
 		return nil, err
 	}
 	config := repo.Config{SpecVersion: repo.SpecVersion}
-	commit, err := git.Commit(ctx, map[string][]byte{
-		repo.ConfigFile:  repo.EncodeConfig(&config),
-		".gitattributes": attributes,
-	}, in.commitMessage(message))
+	files := map[string][]byte{
+		repo.ConfigFile:     repo.EncodeConfig(&config),
+		repo.IndexFile:      repo.EncodeIndex(nil),
+		repo.AttributesFile: attributes,
+	}
+	// Rules of the user's own may conflict with the required one.
+	_, errs, _, err := repo.Load(files)
+	if err != nil {
+		return nil, err
+	}
+	if len(errs) > 0 {
+		return nil, &failure{message: "nothing was changed", errors: errs}
+	}
+	commit, err := git.Commit(ctx, files, in.commitMessage(message))
 	if err != nil {
 		return nil, err
 	}
@@ -909,25 +958,25 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	return res, nil
 }
 
-// gitAttributes returns the content .gitattributes is to have. An existing file
-// is the user's and is only accepted, never rewritten.
-func gitAttributes(path string) ([]byte, error) {
-	const line = "* -text"
+// extendAttributes returns the content .gitattributes is to have. Lines of the
+// user are kept.
+func extendAttributes(path string) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []byte(line + "\n"), nil
+		return []byte(repo.AttributesLine + "\n"), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var data []byte
-	if info.Mode().IsRegular() {
-		if data, err = os.ReadFile(path); err != nil {
-			return nil, err
-		}
+	if !info.Mode().IsRegular() {
+		return nil, failf("%s is not a regular file", repo.AttributesFile)
 	}
-	if !slices.Contains(strings.Split(string(data), "\n"), line) {
-		return nil, failf(".gitattributes exists already, add the line %q to it", line)
+	data, err := os.ReadFile(path)
+	if err != nil || repo.HasAttributesLine(data) {
+		return data, err
 	}
-	return data, nil
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		data = append(data, '\n')
+	}
+	return append(data, repo.AttributesLine+"\n"...), nil
 }

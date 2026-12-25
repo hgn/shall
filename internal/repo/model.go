@@ -16,10 +16,15 @@ const SpecVersion = "0.1"
 // Paths below the repository root.
 const (
 	ConfigFile      = "shall.toml"
+	IndexFile       = "shall.index"
+	AttributesFile  = ".gitattributes"
 	RequirementsDir = "requirements"
 	requirementFile = "requirement.toml"
 	versionsDir     = "versions"
 )
+
+// Files are the paths of everything the format consists of.
+var Files = []string{ConfigFile, IndexFile, AttributesFile, RequirementsDir}
 
 // DateFormat is the form of a log date inside the hash.
 const DateFormat = "2006-01-02T15:04:05Z"

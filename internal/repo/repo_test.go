@@ -85,6 +85,9 @@ func appendixSnapshot(t *testing.T) Snapshot {
 		RequirementPath(targetID):           EncodeRequirement(target),
 		RequirementPath(refiningID):         []byte(b[2]),
 		VersionPath(refiningID, oldVersion): []byte(b[3]),
+		AttributesFile:                      []byte("* -text\n"),
+		IndexFile: EncodeIndex(map[string]string{
+			targetID: target.Log[0].ID, refiningID: entryIDs[2]}),
 	}
 }
 
@@ -260,8 +263,34 @@ func TestCheckFindsDamage(t *testing.T) {
 		{"attachment file changed", func(s Snapshot) {
 			s[AttachmentPath(refiningID, FileHash([]byte("x")))] = []byte("y")
 		}, []string{"attachment-hash", "format"}},
+		{"log cut off with its effects", func(s Snapshot) {
+			text := string(s[file])
+			start := strings.Index(text, "\n[[log]]\nid = \"653b")
+			text = text[:start]
+			text = strings.Replace(text, `status = "active"`, `status = "draft"`, 1)
+			s[file] = []byte(strings.Replace(text,
+				`rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."`,
+				`rationale = ""`, 1))
+		}, []string{"index"}},
+		{"index missing", func(s Snapshot) { delete(s, IndexFile) }, []string{"index"}},
+		{"index lacks a line", func(s Snapshot) {
+			_, rest, _ := strings.Cut(string(s[IndexFile]), "\n")
+			s[IndexFile] = []byte(rest)
+		}, []string{"index"}},
+		{"index without final LF", func(s Snapshot) {
+			s[IndexFile] = s[IndexFile][:len(s[IndexFile])-1]
+		}, []string{"index"}},
+		{"index out of order", func(s Snapshot) {
+			lines := strings.SplitAfter(string(s[IndexFile]), "\n")
+			s[IndexFile] = []byte(lines[1] + lines[0])
+		}, []string{"index"}},
+		{"index with CR LF", replace(IndexFile, "\n", "\r\n"), []string{"index"}},
+		{"attributes missing", func(s Snapshot) { delete(s, AttributesFile) },
+			[]string{"gitattributes"}},
+		{"attributes without the line", replace(AttributesFile, "* -text", "*.png binary"),
+			[]string{"gitattributes"}},
 		{"target missing", func(s Snapshot) { delete(s, RequirementPath(targetID)) },
-			[]string{"link-target"}},
+			[]string{"index", "link-target"}},
 		{"partner", func(s Snapshot) {
 			s[ConfigFile] = append(s[ConfigFile],
 				"\n[[remote]]\nname = \"r\"\nurl = \"u\"\ncommit = \"c\"\n"...)
@@ -376,6 +405,7 @@ func reseal(t *testing.T, s Snapshot, change func(*Requirement)) {
 	req := r.Requirements[refiningID]
 	change(req)
 	s[RequirementPath(refiningID)] = EncodeRequirement(req)
+	s[IndexFile] = EncodeIndex(r.Heads())
 }
 
 func TestAttachmentRoundTrip(t *testing.T) {
@@ -400,6 +430,8 @@ func TestAttachmentRoundTrip(t *testing.T) {
 		ConfigFile:                       EncodeConfig(&Config{SpecVersion: SpecVersion}),
 		RequirementPath(targetID):        EncodeRequirement(req),
 		VersionPath(targetID, old):       EncodeContent(req.Versions[old]),
+		AttributesFile:                   []byte("* -text\n"),
+		IndexFile:                        EncodeIndex(map[string]string{targetID: req.Log[len(req.Log)-1].ID}),
 		AttachmentPath(targetID, a.Hash): data,
 	}
 	r, errs, _ := load(t, snap)
@@ -416,5 +448,45 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	_, errs, _ = load(t, snap)
 	if got := codes(errs); !slices.Equal(got, []string{"attachment-missing"}) {
 		t.Errorf("codes = %v", got)
+	}
+}
+
+func TestAttributeRules(t *testing.T) {
+	tests := []struct {
+		line string
+		ok   bool
+	}{
+		{"", true},
+		{"# * text", true},
+		{"*.png binary", true},
+		{"*.sh text eol=lf", true},
+		{"docs/** filter=lfs", true},
+		{"*.toml -text -filter", true},
+		{"requirements/ text", true}, // a directory pattern matches no file
+		{"* !eol", true},
+		{"* text", false},
+		{"* text=auto", false},
+		{"* !text", false},
+		{"*.toml eol=crlf", false},
+		{"shall.index text", false},
+		{"/shall.index text", false},
+		{"shall.* filter=x", false},
+		{"requirements/** filter=lfs", false},
+		{"**/attachments/* filter=lfs", false},
+		{"requirements/*/versions/*.toml text", false},
+		{"requirements/*.toml text", true}, // "*" does not cross a slash
+		{".gitattributes working-tree-encoding=UTF-16", false},
+		{"shall.[it]* text", false},
+		{`"shall.toml" text`, false},
+		{"[attr]lf text eol=lf\n*.toml lf", false},
+		{"[attr]lf text eol=lf\n*.sh lf", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			f := checkAttributes(Snapshot{AttributesFile: []byte("* -text\n" + tt.line + "\n")})
+			if (len(f) == 0) != tt.ok {
+				t.Errorf("findings %v, want ok = %v", f, tt.ok)
+			}
+		})
 	}
 }

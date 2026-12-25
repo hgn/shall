@@ -14,7 +14,7 @@ import (
 	"shall/internal/canon"
 )
 
-// Snapshot holds the bytes of shall.toml and of everything below requirements/,
+// Snapshot holds the bytes of the files named in Files, directories expanded,
 // keyed by slash separated path. A nil value marks something that is not a
 // regular file.
 type Snapshot map[string][]byte
@@ -447,74 +447,63 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 	return r
 }
 
-// Decode parses a snapshot. Problems with the files are returned as findings; the
-// repository then holds what could be read. The error is only set for a
-// repository that must not be worked on at all.
-func Decode(snap Snapshot) (*Repository, []Finding, error) {
-	repo := &Repository{Requirements: map[string]*Requirement{}}
-	var findings []Finding
-	report := func(code, id string, errs []string) {
+// directory is what one requirement directory holds. Everything in it depends
+// on the files of that directory only, which makes it safe to cache.
+type directory struct {
+	req    *Requirement // nil if requirement.toml cannot be read
+	decode []Finding    // from reading the files
+	local  []Finding    // from checking the requirement by itself
+}
+
+// Cache remembers requirement directories from one snapshot to the next. The
+// caller names each with a key that changes whenever a file in the directory
+// does. Only the last two generations are kept: logs grow with the history, so
+// keeping every state would need memory quadratic in its length.
+type Cache struct {
+	current, previous map[string]*directory
+}
+
+// NewCache returns an empty Cache.
+func NewCache() *Cache { return &Cache{current: map[string]*directory{}} }
+
+func (c *Cache) rotate() {
+	c.previous, c.current = c.current, map[string]*directory{}
+}
+
+func decodeDirectory(id string, snap Snapshot, paths []string) *directory {
+	d := &directory{}
+	report := func(code string, errs []string) {
 		for _, m := range errs {
-			findings = append(findings, finding(code, m, id))
+			d.decode = append(d.decode, finding(code, m, id))
 		}
 	}
-
-	var errs []string
-	data := snap[ConfigFile]
-	if data == nil {
-		errs = append(errs, ConfigFile+": missing or not a regular file")
-		repo.Config = Config{Groups: [][]string{}, Labels: []string{},
-			Fields: map[string]Field{}, Remotes: []Remote{}}
-	} else {
-		var err error
-		if repo.Config, err = decodeConfig(data, &errs); err != nil {
-			return nil, nil, err
-		}
-	}
-	report("format", "", errs)
-
-	// Files that belong to a requirement are handled once all of them are read.
 	var versions, attachments []string
-	for _, p := range slices.Sorted(maps.Keys(snap)) {
-		if p == ConfigFile {
-			continue
-		}
+	for _, p := range paths {
 		parts := strings.Split(p, "/")
-		id := ""
-		if len(parts) > 2 && uuidPattern.MatchString(parts[1]) {
-			id = parts[1]
-		}
 		switch {
 		case snap[p] == nil:
-		case id != "" && len(parts) == 3 && parts[2] == requirementFile:
+		case len(parts) == 3 && parts[2] == requirementFile:
 			var errs []string
-			if r := decodeRequirement(id, snap[p], &errs); r != nil {
-				repo.Requirements[id] = r
-			}
-			report("format", id, errs)
+			d.req = decodeRequirement(id, snap[p], &errs)
+			report("format", errs)
 			continue
-		case id != "" && len(parts) == 4 && parts[2] == versionsDir &&
-			strings.HasSuffix(parts[3], ".toml") &&
+		case len(parts) == 4 && parts[2] == versionsDir && strings.HasSuffix(parts[3], ".toml") &&
 			hashPattern.MatchString(strings.TrimSuffix(parts[3], ".toml")):
 			versions = append(versions, p)
 			continue
-		case id != "" && len(parts) == 4 && parts[2] == attachmentsDir &&
-			hashPattern.MatchString(parts[3]):
+		case len(parts) == 4 && parts[2] == attachmentsDir && hashPattern.MatchString(parts[3]):
 			attachments = append(attachments, p)
 			continue
 		}
-		report("format", id, []string{p + ": unknown file"})
+		report("format", []string{p + ": unknown file"})
 	}
 
-	owner := func(p string) (string, *Requirement) {
-		id := strings.Split(p, "/")[1]
+	for _, p := range slices.Concat(versions, attachments) {
 		if snap[RequirementPath(id)] == nil {
-			report("format", id, []string{p + ": " + requirementFile + " is missing"})
+			report("format", []string{p + ": " + requirementFile + " is missing"})
 		}
-		return id, repo.Requirements[id]
 	}
 	for _, p := range versions {
-		id, r := owner(p)
 		var errs []string
 		if m, ok := parseTOML(snap[p], p, &errs); ok {
 			t := newTable(m, p, &errs)
@@ -524,22 +513,90 @@ func Decode(snap Snapshot) (*Repository, []Finding, error) {
 				content := decodeContent(c, p+": content", &errs)
 				name := strings.TrimSuffix(path.Base(p), ".toml")
 				if h, err := canon.Hash(content); err != nil || h != name {
-					report("version-hash", id, []string{p + ": content does not match the file name"})
-				} else if r != nil {
-					r.Versions[name] = content
+					report("version-hash", []string{p + ": content does not match the file name"})
+				} else if d.req != nil {
+					d.req.Versions[name] = content
 				}
 			}
 		}
-		report("format", id, errs)
+		report("format", errs)
 	}
 	for _, p := range attachments {
-		id, r := owner(p)
 		if FileHash(snap[p]) != path.Base(p) {
-			report("attachment-hash", id, []string{p + ": content does not match the file name"})
+			report("attachment-hash", []string{p + ": content does not match the file name"})
 		}
-		if r != nil {
-			r.Files[path.Base(p)] = snap[p]
+		if d.req != nil {
+			d.req.Files[path.Base(p)] = snap[p]
 		}
 	}
-	return repo, findings, nil
+	// Checking half parsed files would only produce follow-up noise.
+	broken := slices.ContainsFunc(d.decode, func(f Finding) bool { return f.Code == "format" })
+	if d.req != nil && !broken {
+		d.local = append(checkLog(d.req), checkFiles(d.req)...)
+	}
+	return d
+}
+
+// decode parses a snapshot. keys names the directories that may be taken from
+// the cache.
+func decode(snap Snapshot, keys map[string]string, cache *Cache) (
+	*Repository, []Finding, map[string]*directory, error,
+) {
+	repo := &Repository{Requirements: map[string]*Requirement{}}
+	var findings []Finding
+	var errs []string
+	data := snap[ConfigFile]
+	if data == nil {
+		errs = append(errs, ConfigFile+": missing or not a regular file")
+		repo.Config = Config{Groups: [][]string{}, Labels: []string{},
+			Fields: map[string]Field{}, Remotes: []Remote{}}
+	} else {
+		var err error
+		if repo.Config, err = decodeConfig(data, &errs); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	for _, m := range errs {
+		findings = append(findings, finding("format", m))
+	}
+
+	paths := map[string][]string{} // requirement ID -> files
+	for _, p := range slices.Sorted(maps.Keys(snap)) {
+		if p == ConfigFile || p == IndexFile || p == AttributesFile {
+			continue
+		}
+		parts := strings.Split(p, "/")
+		if len(parts) > 2 && uuidPattern.MatchString(parts[1]) {
+			paths[parts[1]] = append(paths[parts[1]], p)
+			continue
+		}
+		findings = append(findings, finding("format", p+": unknown file"))
+	}
+
+	if cache != nil {
+		cache.rotate()
+	}
+	directories := map[string]*directory{}
+	for _, id := range slices.Sorted(maps.Keys(paths)) {
+		var d *directory
+		key := id + " " + keys[id]
+		cached := cache != nil && keys[id] != ""
+		if cached {
+			if d = cache.current[key]; d == nil {
+				d = cache.previous[key]
+			}
+		}
+		if d == nil {
+			d = decodeDirectory(id, snap, paths[id])
+		}
+		if cached {
+			cache.current[key] = d
+		}
+		directories[id] = d
+		findings = append(findings, d.decode...)
+		if d.req != nil {
+			repo.Requirements[id] = d.req
+		}
+	}
+	return repo, findings, directories, nil
 }
