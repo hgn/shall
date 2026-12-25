@@ -249,6 +249,9 @@ depend on the Git history, and it survives a squash or a shallow clone.
 
 Requirements live in a **dedicated Git repository** with a fixed layout.
 
+- `shall.toml` holds the configuration, such as groups, labels and partners.
+- `shall.index` lists every requirement with its latest log entry. A requirement that was deleted,
+  or a log that was cut off, is noticed immediately.
 - A commit names the state of all requirements together. No other label is needed.
 - Branches and worktrees allow parallel work. If two branches change the same requirement, the merge
   conflict is intended: someone has to decide, and the decision goes into the log.

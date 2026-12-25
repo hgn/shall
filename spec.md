@@ -46,6 +46,8 @@ A Shall repository is a Git repository with this layout:
 
 ```
 shall.toml
+shall.index
+.gitattributes
 requirements/
   <uuid>/
     requirement.toml
@@ -55,11 +57,12 @@ requirements/
       <hash>
 ```
 
-All files are TOML 1.0. Unknown keys and unknown files below `requirements/` are errors. Other files
-in the root directory, such as a README, are ignored.
+The `.toml` files are TOML 1.0. Unknown keys and unknown files below `requirements/` are errors.
+Other files in the root directory, such as a README, are ignored.
 
-Git MUST NOT convert line endings, because that would change attachments. `shall init` therefore
-creates a `.gitattributes` with the line `* -text`.
+Git MUST NOT change the files when it stores them or checks them out. `.gitattributes` MUST
+therefore contain the line `* -text`, and no other line may set `text`, `eol`, `filter` or
+`working-tree-encoding` for the files of this format.
 
 ### 2.1 Configuration
 
@@ -93,6 +96,22 @@ An implementation MUST refuse to work on a repository with a `spec-version` it d
 
 A group or label MUST NOT be removed while the current state of a requirement uses it. Old log
 entries do not count. For custom fields see 3.4.
+
+### 2.2 Index
+
+`shall.index` lists every requirement of the repository together with the ID of the head of its log,
+see section 5:
+
+```
+<uuid> <entry id>
+```
+
+There is one line per requirement, with a single space between the two values, sorted by UUID. Every
+line ends with LF. The file is empty if there are no requirements. Since requirements are never
+deleted, a line MUST NOT be removed.
+
+The index reveals a requirement that is missing, and a log whose latest entries were removed. It is
+updated by every command that changes a requirement.
 
 ## 3. Requirement
 
@@ -174,7 +193,8 @@ version is computed without it, so declaring a field never changes an existing v
 Removing a field that never appeared in any requirement or log deletes its declaration. Otherwise
 the field is **retired**: the declaration stays, so that existing requirements and logs remain
 valid, but the field can no longer be set, is not written into new requirements and is not shown
-outside `content`. Declaring it again with the same `type` and `content` brings it back into use.
+outside `content`. Declaring it again with the same `type`, `content` and `default` brings it back
+into use.
 
 This specification will never define a field that starts with `x-`.
 
@@ -253,9 +273,9 @@ be changed or removed. The only exception is `shall recover`, which returns to a
 | `link-remove` | list of strings, `<type> <anchor>`, sorted | only if not empty |
 | `set` | table with the new values of changed fields outside `content` | only if not empty |
 
-The log reveals accidental changes, not deliberate forgery: whoever recomputes all hashes, or
-removes the latest entries together with their effects, leaves a valid log. Proof of authorship
-needs signatures, which this version does not define.
+Together with the index, the log reveals accidental changes, not deliberate forgery: whoever
+recomputes all hashes and adapts the index leaves a valid repository. Such a change can still be
+seen in the Git history. Proof of authorship needs signatures, which this version does not define.
 
 `date` is the author date of the commit, or in a pending merge the time of `shall resolve`. For the
 hash, it is a string of the form `2026-12-25T18:00:00Z`.
@@ -315,6 +335,8 @@ Findings are either errors, which make the repository invalid, or notices.
 | `version-missing` | error | A version named in the log has no content |
 | `attachment-hash` | error | A file in `attachments/` does not match its name |
 | `attachment-missing` | error | The file of an attachment does not exist |
+| `index` | error | `shall.index` names a requirement that does not exist, lacks one, or names a different head |
+| `gitattributes` | error | A rule for `.gitattributes` in section 2 is violated |
 | `log-hash` | error | The ID of a log entry does not match the entry |
 | `log-structure` | error | A rule of 5.1 is violated |
 | `log-replay` | error | The log does not lead to the current state |
@@ -325,6 +347,9 @@ Findings are either errors, which make the repository invalid, or notices.
 | `unresolved` | notice | The target of a link has a newer version |
 | `inactive-target` | notice | A `draft` or `active` requirement refines or depends on a `rejected` or `retired` one |
 | `diverging` | notice | Partners bring different current versions of the same requirement |
+
+A finding concerns the requirement in which it occurs, for links the one they start from.
+`link-cycle` and `diverging` concern all requirements involved.
 
 Checks are deterministic, do not use a model and do not judge content.
 
@@ -350,7 +375,7 @@ Checks are deterministic, do not use a model and do not judge content.
 
 Every write command
 
-1. fails if `shall.toml` or `requirements/` has uncommitted changes, including new files, or if a
+1. fails if a file named in section 2 has uncommitted changes, including new files, or if a
    merge is pending,
 2. checks the whole repository before and after the change and fails if there is an error,
 3. creates exactly one commit whose message starts with the value of `-m`,
@@ -358,11 +383,12 @@ Every write command
 
 If it fails, it MUST leave the repository unchanged. If there is nothing to change, it succeeds
 without a commit. `-m <message>` is required for every command that changes a requirement and
-optional for the others, where the default message is the command itself.
+optional for the others, where the default message is the command with its arguments, for example
+`group add gui:left`.
 
 | Command | Effect |
 |---|---|
-| `shall init [<directory>]` | Create a repository with an empty configuration |
+| `shall init [<directory>] [--object-format sha1\|sha256]` | Create a repository with an empty configuration |
 | `shall new --text <text> [<field option>]... -m <message>` | Create a requirement, print its anchor |
 | `shall modify <id> <field option>... -m <message>` | Change one or more fields |
 | `shall link <id> <type> <id> -m <message>` | Add a link to the current version, or confirm it |
@@ -377,16 +403,21 @@ optional for the others, where the default message is the command itself.
 | `shall remote add <name> <url>` | Connect a partner at the newest commit of its default branch |
 | `shall remote remove <name>` | Disconnect a partner that no link needs |
 | `shall update <name> [<commit>]` | Move a partner to the given or the newest commit |
-| `shall recover [--discard]` | Return to the last valid state |
+| `shall recover [--discard] [--dry-run]` | Return to the last valid state |
 
-`shall init` changes nothing in an existing Shall repository. It fails in a Git repository that has
-commits but no `shall.toml`.
+`shall init` changes nothing in an existing Shall repository. It fails inside the working tree of a
+Git repository that has commits but no `shall.toml`. An existing `.gitattributes` is extended.
+
+New repositories use the Git object format `sha1` regardless of the Git configuration, because a
+repository can only be a submodule of a project with the same format, and hosting services support
+it everywhere. The hashes of this specification are always SHA-256.
 
 If `modify`, `link`, `unlink`, `attach` or `detach` is given an anchor as its first argument, it
 fails unless that version is the current one. An anchor as the target MUST be the current version
 for `link` and the linked version for `unlink`.
 
 Setting a field to the value it has, or to its default if the requirement lacks it, is no change.
+Removing a link or an attachment that does not exist is an error.
 
 `shall apply` reads one operation per line: `new`, `modify`, `link`, `unlink`, `attach` or `detach`
 with the arguments above, without `-m`. Words are separated by spaces and may be quoted with `'` or
@@ -396,17 +427,19 @@ preceding ones. All operations together make one commit and at most one log entr
 They can only refer to IDs that existed before the call.
 
 **Attaching.** `--content` makes the attachment binding. Without `--name`, the name is the file name
-in lowercase, without its extension and with a hyphen in place of all characters not allowed.
-Without `--type`, the type follows from the extension, and the command fails if that is unknown. The
-file `-` is standard input and requires both options. If the name is already used in the other
-place, the command fails, so a binding attachment never becomes an illustration by accident.
+in lowercase, without its extension, with every run of characters not allowed replaced by one hyphen
+and none at the beginning or end. `Main View (v2).png` becomes `main-view-v2`. Without `--type`, the
+type follows from the extension according to Appendix B, and the command fails if it is not listed
+there. The file `-` is standard input and requires both options. If the name is already used in the
+other place, the command fails, so a binding attachment never becomes an illustration by accident.
 
 **Recovering.** An invalid repository rejects all other write commands. `shall recover` looks for
-the newest commit without errors, following first parents, and restores `shall.toml` and
-`requirements/` from it in a new commit. `remote-missing` does not count as an error here. The
-output names the commits whose changes are taken back; they remain in the Git history. Uncommitted
-changes make the command fail, unless `--discard` allows it to throw them away. In a valid
-repository there is nothing to commit.
+the newest commit without errors, following first parents, and restores all files named in section 2
+from it in a new commit. `remote-missing` does not count as an error here, and commits with an
+unknown `spec-version` are skipped. The output names the commits whose changes are taken back; they
+remain in the Git history. Uncommitted changes make the command fail, unless `--discard` allows it
+to throw them away. `--dry-run` only shows what would happen. In a valid repository there is nothing
+to commit.
 
 ### 8.3 Reading
 
@@ -424,9 +457,13 @@ repository there is nothing to commit.
 - For an anchor with an old version, `show` returns the old content and says that it is not current.
   Everything outside `content` is always the current state.
 - `show` lists attachments with name, type, size and description, but never outputs their data
-  unasked. `--attachment` refuses to write binary data to a terminal.
+  unasked. `--attachment` refuses to write binary data to a terminal, that is, data that is not
+  valid UTF-8 or contains control characters other than LF, CR and tab. It fails if the file does
+  not match its hash. For an old anchor, the attachments of the old content come first, then the
+  current illustrations.
 - `--group` and `--labels` with an undeclared name are an error.
-- If a requirement that is output has errors, the command MUST report them. It still succeeds.
+- If a requirement that is output has errors, the command MUST report them. It still succeeds. For
+  `outdated`, this applies to all requirements named by the anchors.
 - `list` sorts by ID. If several conditions are given, all of them must hold. `--group` includes all
   groups below. `--labels` requires all labels given.
 - `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
@@ -481,6 +518,9 @@ head of the merged branch second. The log keeps the entries of both sides.
 it lists the conflicts and stays pending. The `shall resolve` that decides the last conflict creates
 the merge commit. This is the only exception to the rule that every write command creates a commit.
 
+**Merging the index.** `shall merge` writes it anew from the merged requirements. A requirement that
+is listed on either side MUST be present in the result.
+
 **Merging the configuration.** Declarations added or removed on one side are taken over. If both
 sides declare the same field or partner differently, the merge fails and has to be prepared on one
 of the branches. It also fails if the result contains an error.
@@ -502,7 +542,7 @@ commits are always complete. The object contains the keys for the command and, i
 | `list` | `requirements` |
 | `diff` | `from`, `to`: each an `anchor` and the `content` |
 | `check` | `errors` |
-| `recover` | `commit`, `restored`: the commit returned to, `taken-back`: list of commits |
+| `recover` | `discarded`: list of files, `commit`, `restored`: the commit returned to, `taken-back`: list of commits |
 | `outdated` | `compared-with`: commit, `current`: number of current anchors, `outdated`: list |
 | `group`, `label`, `field`, `remote` | `groups`, `labels`, `fields` or `remotes` as in `shall.toml` |
 | `branch` | `current`, `branches` |
@@ -520,7 +560,7 @@ declared custom fields outside `content`, `content`, and:
 
 | Key | Meaning |
 |---|---|
-| `attachment` | Attachments outside `content`. In both places each one also has its `size` in bytes. |
+| `attachment` | Attachments outside `content`. In both places each one also has its `size` in bytes, which is not part of the version. |
 | `links` | List of `type`, `target` and `state` (`current` or `unresolved`) |
 | `backlinks` | List of `type`, `source` (ID) and `state` |
 | `log`, `versions` | Only on request. `versions` maps each version to its content. |
@@ -656,7 +696,31 @@ The ID of the first log entry is the hash of this canonical JSON, which is a sin
 {"author":"Hagen <hagen@example.org>","date":"2026-12-25T18:00:00Z","link-add":["refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218:8e89f64d6a4f8dd2dc5b38f334ee2413b6e3ce2f8a1e75f3fc0983a5bbea9b95"],"message":"Initial version, 100 ms.","prev":[],"set":{"group":["gui","left"],"labels":["llr"],"rationale":"","status":"draft","x-team":"network"},"version":"70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"}
 ```
 
-## Appendix B: Open points
+## Appendix B: Media types by extension
+
+| Extension | Type |
+|---|---|
+| `png` | `image/png` |
+| `jpg`, `jpeg` | `image/jpeg` |
+| `gif` | `image/gif` |
+| `webp` | `image/webp` |
+| `svg` | `image/svg+xml` |
+| `pdf` | `application/pdf` |
+| `txt` | `text/plain` |
+| `md` | `text/markdown` |
+| `csv` | `text/csv` |
+| `html` | `text/html` |
+| `json` | `application/json` |
+| `mp4` | `video/mp4` |
+| `webm` | `video/webm` |
+| `mp3` | `audio/mpeg` |
+| `wav` | `audio/wav` |
+| `xml` | `application/xml` |
+| `zip` | `application/zip` |
+
+Every other type can be given with `--type`.
+
+## Appendix C: Open points
 
 - Overriding author and agent
 - Signed log entries for environments that need proof of who made a change
