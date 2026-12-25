@@ -1,23 +1,27 @@
 package repo
 
 import (
+	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
 
 // state is what a log entry leads to.
 type state struct {
-	fields  map[string]any // status, group, labels, rationale and custom fields
+	fields  map[string]any // status, group, labels, rationale, attachments and custom fields
 	links   map[string]bool
 	version string
 }
 
-// replay returns the state after every entry, keyed by entry ID. The log must
-// satisfy the structure rules of 5.1.
-func replay(log []Entry) map[string]state {
+// replay returns the state after every entry, keyed by entry ID, and the link
+// changes that do not fit their predecessor. The log must satisfy the structure
+// rules of 5.1.
+func replay(log []Entry) (map[string]state, []string) {
 	states := make(map[string]state, len(log))
-	for _, e := range log {
+	var problems []string
+	for i, e := range log {
 		s := state{fields: map[string]any{}, links: map[string]bool{}}
 		// A merge entry is relative to its first predecessor only.
 		if len(e.Prev) > 0 {
@@ -25,23 +29,35 @@ func replay(log []Entry) map[string]state {
 			s.fields, s.links = maps.Clone(prev.fields), maps.Clone(prev.links)
 		}
 		maps.Copy(s.fields, e.Set)
+		// A missing attachment list is equal to an empty one.
+		if l, ok := s.fields[attachmentKey].([]any); ok && len(l) == 0 {
+			delete(s.fields, attachmentKey)
+		}
 		for _, l := range e.LinkRemove {
+			if !s.links[l] {
+				problems = append(problems,
+					fmt.Sprintf("log entry %d removes a link that does not exist", i+1))
+			}
 			delete(s.links, l)
 		}
 		for _, l := range e.LinkAdd {
+			if s.links[l] {
+				problems = append(problems,
+					fmt.Sprintf("log entry %d adds a link that exists already", i+1))
+			}
 			s.links[l] = true
 		}
 		s.version = e.Version
 		states[e.ID] = s
 	}
-	return states
+	return states, problems
 }
 
 // replayDiff returns the names of the parts in which the replayed log differs
-// from the state in the file.
-func replayDiff(req *Requirement) []string {
-	s := replay(req.Log)[req.Log[len(req.Log)-1].ID]
-	var diff []string
+// from the state in the file, and the problems found on the way.
+func replayDiff(req *Requirement) (diff, problems []string) {
+	states, problems := replay(req.Log)
+	s := states[req.Log[len(req.Log)-1].ID]
 	want := stateFields(req)
 	keys := map[string]any{}
 	maps.Copy(keys, want)
@@ -49,7 +65,7 @@ func replayDiff(req *Requirement) []string {
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
 		a, aok := want[k]
 		b, bok := s.fields[k]
-		if aok != bok || !equalValue(a, b) {
+		if aok != bok || !reflect.DeepEqual(a, b) {
 			diff = append(diff, k)
 		}
 	}
@@ -63,7 +79,7 @@ func replayDiff(req *Requirement) []string {
 	if s.version != req.Version() {
 		diff = append(diff, "version")
 	}
-	return diff
+	return diff, problems
 }
 
 // stateFields returns the fields outside content in the form of a set table.
@@ -74,17 +90,11 @@ func stateFields(r *Requirement) map[string]any {
 		"labels":    anyList(r.Labels),
 		"rationale": r.Rationale,
 	}
+	if len(r.Attachments) > 0 {
+		m[attachmentKey] = AttachmentList(r.Attachments)
+	}
 	maps.Copy(m, r.Fields)
 	return m
-}
-
-func equalValue(a, b any) bool {
-	al, aok := a.([]any)
-	bl, bok := b.([]any)
-	if aok || bok {
-		return aok && bok && slices.Equal(al, bl)
-	}
-	return a == b
 }
 
 // ContentMessages returns the messages of the entries that changed the content

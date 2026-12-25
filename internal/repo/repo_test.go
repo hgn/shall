@@ -146,7 +146,10 @@ func TestAppendixRepository(t *testing.T) {
 	if _, ok := req.Versions[oldVersion]; !ok {
 		t.Error("the superseded version was not read")
 	}
-	states := replay(req.Log)
+	states, problems := replay(req.Log)
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
 	for i, want := range []struct{ status, rationale, version string }{
 		{"draft", "", oldVersion},
 		{"draft", "", newVersion},
@@ -227,6 +230,36 @@ func TestCheckFindsDamage(t *testing.T) {
 			[]string{"format"}},
 		{"label not declared", replace(ConfigFile, `"llr"`, ``), []string{"undeclared"}},
 		{"parent group not declared", replace(ConfigFile, `["gui"], `, ``), []string{"undeclared"}},
+		{"link removed twice", func(s Snapshot) {
+			reseal(t, s, func(r *Requirement) {
+				gone := Link{Type: "replaces", Target: targetID, Version: targetVersion}.String()
+				appendEntry(t, r, Entry{LinkRemove: []string{gone}})
+			})
+		}, []string{"log-replay"}},
+		{"link added twice", func(s Snapshot) {
+			reseal(t, s, func(r *Requirement) {
+				appendEntry(t, r, Entry{LinkAdd: []string{r.Links[0].String()}})
+			})
+		}, []string{"log-replay"}},
+		{"empty attachment list in set", func(s Snapshot) {
+			reseal(t, s, func(r *Requirement) {
+				appendEntry(t, r, Entry{Set: map[string]any{"attachment": []any{}}})
+			})
+		}, nil},
+		{"version file the log does not name", func(s Snapshot) {
+			c := map[string]any{"text": "never used"}
+			h, err := canon.Hash(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s[VersionPath(refiningID, h)] = EncodeContent(c)
+		}, []string{"format"}},
+		{"attachment file nobody names", func(s Snapshot) {
+			s[AttachmentPath(refiningID, FileHash([]byte("x")))] = []byte("x")
+		}, []string{"format"}},
+		{"attachment file changed", func(s Snapshot) {
+			s[AttachmentPath(refiningID, FileHash([]byte("x")))] = []byte("y")
+		}, []string{"attachment-hash", "format"}},
 		{"target missing", func(s Snapshot) { delete(s, RequirementPath(targetID)) },
 			[]string{"link-target"}},
 		{"partner", func(s Snapshot) {
@@ -326,4 +359,62 @@ func FuzzContentRoundTrip(f *testing.F) {
 			t.Errorf("%q did not survive: %v", n, errs)
 		}
 	})
+}
+
+// appendEntry adds a correctly hashed entry after the head.
+func appendEntry(t *testing.T, r *Requirement, e Entry) {
+	t.Helper()
+	e.Prev = []string{r.Log[len(r.Log)-1].ID}
+	e.Version, e.Author, e.Message = r.Version(), "A <a@example.org>", "m"
+	e.Date = r.Log[0].Date
+	r.Log = append(r.Log, seal(t, e))
+}
+
+func reseal(t *testing.T, s Snapshot, change func(*Requirement)) {
+	t.Helper()
+	r, _, _ := load(t, s)
+	req := r.Requirements[refiningID]
+	change(req)
+	s[RequirementPath(refiningID)] = EncodeRequirement(req)
+}
+
+func TestAttachmentRoundTrip(t *testing.T) {
+	data := []byte("\x89PNG\r\n\x00")
+	a := Attachment{Name: "mockup", Type: "image/png", Hash: FileHash(data),
+		Description: "two\nlines \"quoted\""}
+	req := simple(t, targetID, map[string]any{"text": "t"})
+	old := req.Version()
+	SetContentAttachments(req.Content, []Attachment{a})
+	if req.Version() == old {
+		t.Fatal("a binding attachment must change the version")
+	}
+	req.Versions = map[string]map[string]any{old: {"text": "t"}}
+	req.Attachments = []Attachment{{Name: "sketch", Type: "text/plain", Hash: a.Hash,
+		Description: "d"}}
+	appendEntry(t, req, Entry{Set: map[string]any{
+		"attachment": AttachmentList(req.Attachments)}})
+	req.Attachments = nil
+	appendEntry(t, req, Entry{Set: map[string]any{"attachment": []any{}}})
+
+	snap := Snapshot{
+		ConfigFile:                       EncodeConfig(&Config{SpecVersion: SpecVersion}),
+		RequirementPath(targetID):        EncodeRequirement(req),
+		VersionPath(targetID, old):       EncodeContent(req.Versions[old]),
+		AttachmentPath(targetID, a.Hash): data,
+	}
+	r, errs, _ := load(t, snap)
+	if len(errs) > 0 {
+		t.Fatalf("%v\n%s", errs, snap[RequirementPath(targetID)])
+	}
+	got := r.Requirements[targetID]
+	if got.Version() != req.Version() || !slices.Equal(ContentAttachments(got.Content),
+		[]Attachment{a}) {
+		t.Errorf("content %v", got.Content)
+	}
+	// The log still names the file, so losing it is an error.
+	delete(snap, AttachmentPath(targetID, a.Hash))
+	_, errs, _ = load(t, snap)
+	if got := codes(errs); !slices.Equal(got, []string{"attachment-missing"}) {
+		t.Errorf("codes = %v", got)
+	}
 }

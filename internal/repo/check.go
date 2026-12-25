@@ -9,12 +9,23 @@ import (
 
 // Finding is an error or a notice of section 7.
 type Finding struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	ID      string `json:"id,omitempty"`
+	Code    string   `json:"code"`
+	Message string   `json:"message"`
+	IDs     []string `json:"ids"`
 
 	// Target is the other end of the link a notice is about.
 	Target string `json:"-"`
+}
+
+// finding builds a Finding, leaving out empty IDs.
+func finding(code, message string, ids ...string) Finding {
+	list := []string{}
+	for _, id := range ids {
+		if id != "" {
+			list = append(list, id)
+		}
+	}
+	return Finding{Code: code, Message: message, IDs: list}
 }
 
 // Load decodes a snapshot and runs all checks.
@@ -27,7 +38,9 @@ func Load(snap Snapshot) (r *Repository, errs, notices []Finding, err error) {
 	broken := map[string]bool{}
 	for _, f := range errs {
 		if f.Code == "format" {
-			broken[f.ID] = true
+			for _, id := range f.IDs {
+				broken[id] = true
+			}
 		}
 	}
 	errs = append(errs, r.checkConfig()...)
@@ -38,6 +51,7 @@ func Load(snap Snapshot) (r *Repository, errs, notices []Finding, err error) {
 		req := r.Requirements[id]
 		errs = append(errs, r.checkDeclared(req)...)
 		errs = append(errs, checkLog(req)...)
+		errs = append(errs, checkFiles(req)...)
 		errs = append(errs, r.checkLinks(req)...)
 		notices = append(notices, r.notices(req)...)
 	}
@@ -49,9 +63,9 @@ func Load(snap Snapshot) (r *Repository, errs, notices []Finding, err error) {
 func (r *Repository) RemoteFindings() []Finding {
 	var out []Finding
 	for _, rm := range r.Config.Remotes {
-		out = append(out, Finding{Code: "remote-missing", Message: fmt.Sprintf(
+		out = append(out, finding("remote-missing", fmt.Sprintf(
 			"partner %q has not been fetched at %s (partners are not implemented in this prototype)",
-			rm.Name, rm.Commit)})
+			rm.Name, rm.Commit)))
 	}
 	return out
 }
@@ -60,9 +74,9 @@ func (r *Repository) checkConfig() []Finding {
 	out := r.RemoteFindings()
 	for _, g := range r.Config.Groups {
 		if len(g) > 1 && !r.Config.HasGroup(g[:len(g)-1]) {
-			out = append(out, Finding{Code: "undeclared", Message: fmt.Sprintf(
+			out = append(out, finding("undeclared", fmt.Sprintf(
 				"group %q is declared but its parent %q is not",
-				JoinGroup(g), JoinGroup(g[:len(g)-1]))})
+				JoinGroup(g), JoinGroup(g[:len(g)-1]))))
 		}
 	}
 	return out
@@ -74,7 +88,7 @@ func (r *Repository) checkDeclared(req *Requirement) []Finding {
 	add := func(code, msg string) {
 		if !seen[msg] {
 			seen[msg] = true
-			out = append(out, Finding{Code: code, Message: msg, ID: req.ID})
+			out = append(out, finding(code, msg, req.ID))
 		}
 	}
 	if len(req.Group) > 0 && !r.Config.HasGroup(req.Group) {
@@ -125,7 +139,7 @@ func (r *Repository) checkDeclared(req *Requirement) []Finding {
 func checkLog(req *Requirement) []Finding {
 	var hashes, structure []Finding
 	add := func(dst *[]Finding, code, format string, args ...any) {
-		*dst = append(*dst, Finding{Code: code, ID: req.ID, Message: fmt.Sprintf(format, args...)})
+		*dst = append(*dst, finding(code, fmt.Sprintf(format, args...), req.ID))
 	}
 	if len(req.Log) == 0 {
 		add(&structure, "log-structure", "the log is empty")
@@ -174,10 +188,52 @@ func checkLog(req *Requirement) []Finding {
 			add(&out, "version-missing", "version %.8s is named in the log but has no content", v)
 		}
 	}
+	for _, v := range slices.Sorted(maps.Keys(req.Versions)) {
+		if !slices.Contains(req.LogVersions(), v) {
+			add(&out, "format", "unneeded file: the log does not name version %.8s", v)
+		}
+	}
 	if len(structure) == 0 {
-		if diff := replayDiff(req); len(diff) > 0 {
+		diff, problems := replayDiff(req)
+		for _, p := range problems {
+			add(&out, "log-replay", "%s", p)
+		}
+		if len(diff) > 0 {
 			add(&out, "log-replay", "the log does not lead to the current state: %s differs",
 				strings.Join(diff, ", "))
+		}
+	}
+	return out
+}
+
+// checkFiles compares the files in attachments/ with the attachments that the
+// current state, the old versions and the log name.
+func checkFiles(req *Requirement) []Finding {
+	needed := map[string]string{} // hash -> name of one attachment
+	need := func(list []Attachment) {
+		for _, a := range list {
+			needed[a.Hash] = a.Name
+		}
+	}
+	need(req.Attachments)
+	need(ContentAttachments(req.Content))
+	for _, c := range req.Versions {
+		need(ContentAttachments(c))
+	}
+	for _, e := range req.Log {
+		need(toAttachments(e.Set[attachmentKey]))
+	}
+	var out []Finding
+	for _, h := range slices.Sorted(maps.Keys(needed)) {
+		if _, ok := req.Files[h]; !ok {
+			out = append(out, finding("attachment-missing", fmt.Sprintf(
+				"the file %.8s of attachment %q does not exist", h, needed[h]), req.ID))
+		}
+	}
+	for _, h := range slices.Sorted(maps.Keys(req.Files)) {
+		if _, ok := needed[h]; !ok {
+			out = append(out, finding("format",
+				fmt.Sprintf("unneeded file %s", AttachmentPath(req.ID, h)), req.ID))
 		}
 	}
 	return out
@@ -190,16 +246,16 @@ func (r *Repository) checkLinks(req *Requirement) []Finding {
 		target := r.Requirements[l.Target]
 		switch {
 		case target == nil:
-			out = append(out, Finding{Code: "link-target", ID: req.ID, Message: fmt.Sprintf(
-				"%s: the target %.8s does not exist", l.Type, l.Target)})
+			out = append(out, finding("link-target", fmt.Sprintf(
+				"%s: the target %.8s does not exist", l.Type, l.Target), req.ID))
 		case !slices.Contains(target.LogVersions(), l.Version):
-			out = append(out, Finding{Code: "link-target", ID: req.ID, Message: fmt.Sprintf(
-				"%s: %.8s has no version %.8s", l.Type, l.Target, l.Version)})
+			out = append(out, finding("link-target", fmt.Sprintf(
+				"%s: %.8s has no version %.8s", l.Type, l.Target, l.Version), req.ID))
 		}
 		key := l.Type + " " + l.Target
 		if seen[key] {
-			out = append(out, Finding{Code: "link-duplicate", ID: req.ID, Message: fmt.Sprintf(
-				"two %s links to %.8s", l.Type, l.Target)})
+			out = append(out, finding("link-duplicate", fmt.Sprintf(
+				"two %s links to %.8s", l.Type, l.Target), req.ID))
 		}
 		seen[key] = true
 	}
@@ -228,12 +284,13 @@ func (r *Repository) checkCycles() []Finding {
 			case unseen:
 				visit(l.Target)
 			case active:
-				cycle := append(slices.Clone(stack[slices.Index(stack, l.Target):]), l.Target)
-				for i, c := range cycle {
-					cycle[i] = r.ShortID(c)
+				members := slices.Clone(stack[slices.Index(stack, l.Target):])
+				var names []string
+				for _, m := range append(members, l.Target) {
+					names = append(names, r.ShortID(m))
 				}
-				out = append(out, Finding{Code: "link-cycle", ID: id,
-					Message: "links form a cycle: " + strings.Join(cycle, " -> ")})
+				out = append(out, finding("link-cycle",
+					"links form a cycle: "+strings.Join(names, " -> "), members...))
 			}
 		}
 		stack = stack[:len(stack)-1]
@@ -255,16 +312,18 @@ func (r *Repository) notices(req *Requirement) []Finding {
 			continue
 		}
 		if cur := target.Version(); cur != l.Version {
-			out = append(out, Finding{Code: "unresolved", ID: req.ID, Target: target.ID,
-				Message: fmt.Sprintf("%s %s, now %s", l.Type,
-					r.ShortAnchor(l.Target, l.Version), r.ShortAnchor(l.Target, cur))})
+			f := finding("unresolved", fmt.Sprintf("%s %s, now %s", l.Type,
+				r.ShortAnchor(l.Target, l.Version), r.ShortAnchor(l.Target, cur)), req.ID)
+			f.Target = target.ID
+			out = append(out, f)
 		}
 		binding := req.Status == "draft" || req.Status == "active"
 		ended := target.Status == "rejected" || target.Status == "retired"
 		if binding && ended && l.Type != "replaces" {
-			out = append(out, Finding{Code: "inactive-target", ID: req.ID, Target: target.ID,
-				Message: fmt.Sprintf("%s %s, which is %s", l.Type,
-					r.ShortAnchor(l.Target, l.Version), target.Status)})
+			f := finding("inactive-target", fmt.Sprintf("%s %s, which is %s", l.Type,
+				r.ShortAnchor(l.Target, l.Version), target.Status), req.ID)
+			f.Target = target.ID
+			out = append(out, f)
 		}
 	}
 	return out

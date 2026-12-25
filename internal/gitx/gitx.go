@@ -22,7 +22,17 @@ import (
 type Repo struct{ Dir string }
 
 func (r Repo) run(ctx context.Context, stdin string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", r.Dir}, args...)...)
+	return r.runEnv(ctx, nil, stdin, args...)
+}
+
+func (r Repo) runEnv(ctx context.Context, env []string, stdin string, args ...string) (
+	[]byte, error,
+) {
+	cmd := exec.CommandContext(ctx, "git",
+		append([]string{"-C", r.Dir, "-c", "core.autocrlf=false"}, args...)...)
+	if env != nil {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
 	cmd.Stdin = strings.NewReader(stdin)
 	// Git removes its lock files when it is terminated, but not when it is killed.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
@@ -112,8 +122,8 @@ func (r Repo) Lock(ctx context.Context) (unlock func(), err error) {
 	return func() { f.Close() }, nil
 }
 
-// CheckClean fails if a write command must not run.
-func (r Repo) CheckClean(ctx context.Context) error {
+// CheckPending fails if a merge or a similar operation is unfinished.
+func (r Repo) CheckPending(ctx context.Context) error {
 	dir, err := r.line(ctx, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return err
@@ -129,30 +139,144 @@ func (r Repo) CheckClean(ctx context.Context) error {
 			return fmt.Errorf("look for a pending merge: %w", err)
 		}
 	}
-	// Tracked changes anywhere would end up in the commit. Untracked files only
-	// matter where Shall keeps its data.
-	tracked, err := r.run(ctx, "", "status", "--porcelain", "--untracked-files=no")
-	if err != nil {
-		return err
-	}
-	untracked, err := r.run(ctx, "", "ls-files", "--others", "--", "shall.toml", "requirements")
-	if err != nil {
-		return err
-	}
-	if len(tracked) > 0 || len(untracked) > 0 {
-		var files []string
-		for _, l := range strings.Split(strings.TrimRight(string(tracked), "\n"), "\n") {
+	return nil
+}
+
+// Changes lists the uncommitted changes below the paths, including new files,
+// ignored ones too.
+func (r Repo) Changes(ctx context.Context, paths ...string) ([]string, error) {
+	list := func(args ...string) ([]string, error) {
+		out, err := r.run(ctx, "", append(append(args, "--"), paths...)...)
+		if err != nil {
+			return nil, err
+		}
+		var lines []string
+		for _, l := range strings.Split(string(out), "\x00") {
 			if l != "" {
-				files = append(files, strings.TrimSpace(l))
+				lines = append(lines, l)
 			}
 		}
-		for _, l := range strings.Fields(string(untracked)) {
-			files = append(files, "?? "+l)
-		}
-		return fmt.Errorf("the working tree has uncommitted changes:\n  %s",
-			strings.Join(files, "\n  "))
+		return lines, nil
 	}
-	return nil
+	changes, err := list("status", "--porcelain", "-z", "--untracked-files=no", "--no-renames")
+	if err != nil {
+		return nil, err
+	}
+	untracked, err := list("ls-files", "-z", "--others")
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range untracked {
+		changes = append(changes, "?? "+p)
+	}
+	// Git does not report changes to files marked assume-unchanged (lowercase
+	// tag) or skip-worktree (S), but restoring would overwrite them.
+	tagged, err := list("ls-files", "-z", "-v")
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range tagged {
+		if tag := l[:1]; tag == "S" || tag != strings.ToUpper(tag) {
+			changes = append(changes, "hidden from git status: "+l[2:])
+		}
+	}
+	return changes, nil
+}
+
+// HasCommits reports whether HEAD names a commit.
+func (r Repo) HasCommits(ctx context.Context) bool {
+	_, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "HEAD")
+	return err == nil
+}
+
+// FirstParents returns HEAD and its ancestors along the first parents.
+func (r Repo) FirstParents(ctx context.Context) ([]string, error) {
+	out, err := r.run(ctx, "", "rev-list", "--first-parent", "HEAD")
+	return strings.Fields(string(out)), err
+}
+
+// Touching returns the commits after base that changed one of the paths, along
+// the first parents, newest first.
+func (r Repo) Touching(ctx context.Context, base string, paths ...string) ([]string, error) {
+	out, err := r.run(ctx, "", append([]string{"log", "--first-parent", "--format=%H",
+		base + "..HEAD", "--"}, paths...)...)
+	return strings.Fields(string(out)), err
+}
+
+// Describe returns the abbreviated ID and the subject of a commit.
+func (r Repo) Describe(ctx context.Context, commit string) (string, error) {
+	return r.line(ctx, "show", "--no-patch", "--abbrev=4", "--format=%h %s", commit)
+}
+
+// CommitFrom commits HEAD with the paths as they are in source. It works on an
+// index of its own, so that neither the index nor the working tree change if
+// the commit fails.
+func (r Repo) CommitFrom(ctx context.Context, source, message string, paths ...string) (
+	string, error,
+) {
+	dir, err := r.line(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", err
+	}
+	index := filepath.Join(dir, "shall-index")
+	// Only a command holding the lock uses this file.
+	defer os.Remove(index)
+	env := []string{"GIT_INDEX_FILE=" + index}
+	entries, err := r.run(ctx, "", append([]string{"ls-tree", "-r", "-z", "--full-tree", source,
+		"--"}, paths...)...)
+	if err != nil {
+		return "", err
+	}
+	steps := []struct {
+		stdin string
+		args  []string
+	}{
+		{"", []string{"read-tree", "HEAD"}},
+		{"", append([]string{"rm", "-r", "-f", "--cached", "--quiet", "--ignore-unmatch", "--"},
+			paths...)},
+		{string(entries), []string{"update-index", "-z", "--index-info"}},
+		{message, []string{"commit", "--quiet", "--cleanup=verbatim", "-F", "-"}},
+	}
+	for _, s := range steps {
+		if _, err := r.runEnv(ctx, env, s.stdin, s.args...); err != nil {
+			return "", err
+		}
+	}
+	return r.line(context.WithoutCancel(ctx), "rev-parse", "HEAD")
+}
+
+// Restore makes the index and the working tree below the paths equal to HEAD.
+// With discard, new files below the paths are removed as well. Nothing outside
+// of the paths is touched.
+func (r Repo) Restore(ctx context.Context, discard bool, paths ...string) error {
+	if discard {
+		// Also removes a symbolic link that took the place of a directory,
+		// without following it.
+		args := append([]string{"clean", "--quiet", "-f", "-d", "-x", "--"}, paths...)
+		if _, err := r.run(ctx, "", args...); err != nil {
+			return err
+		}
+	}
+	var present []string // git restore rejects a path that matches nothing
+	for _, p := range paths {
+		inIndex, err := r.run(ctx, "", "ls-files", "--", p)
+		if err != nil {
+			return err
+		}
+		inHead, err := r.run(ctx, "", "ls-tree", "--name-only", "HEAD", "--", p)
+		if err != nil {
+			return err
+		}
+		if len(inIndex) > 0 || len(inHead) > 0 {
+			present = append(present, p)
+		}
+	}
+	if len(present) == 0 {
+		return nil
+	}
+	_, err := r.run(ctx, "", append([]string{"restore", "--quiet", "--source=HEAD", "--staged",
+		"--worktree", "--"}, present...)...)
+	return err
 }
 
 // Commit writes the files and commits exactly them. On failure the files and the
@@ -225,7 +349,9 @@ func (r Repo) Commit(ctx context.Context, files map[string][]byte, message strin
 		return "", err
 	}
 	staged = true
-	if _, err = r.run(ctx, message, "commit", "--quiet", "--cleanup=verbatim", "-F", "-"); err != nil {
+	// Naming the paths keeps anything else that is staged out of the commit.
+	args := append([]string{"commit", "--quiet", "--cleanup=verbatim", "-F", "-", "--"}, paths...)
+	if _, err = r.run(ctx, message, args...); err != nil {
 		return "", err
 	}
 	committed = true

@@ -35,6 +35,7 @@ type Field struct {
 	Type    string `json:"type"`
 	Default any    `json:"default"`
 	Content bool   `json:"content"`
+	Retired bool   `json:"retired,omitempty"`
 }
 
 // Remote is a declared partner.
@@ -127,13 +128,17 @@ type Requirement struct {
 	Group     []string
 	Labels    []string
 	Rationale string
-	Fields    map[string]any // custom fields outside content
-	Content   map[string]any
-	Links     []Link
-	Log       []Entry
+	// Attachments are the illustrative ones outside content.
+	Attachments []Attachment
+	Fields      map[string]any // custom fields outside content
+	Content     map[string]any
+	Links       []Link
+	Log         []Entry
 
 	// Versions holds the files in versions/, keyed by file name without suffix.
 	Versions map[string]map[string]any
+	// Files holds the files in attachments/, keyed by name.
+	Files map[string][]byte
 }
 
 // Version returns the hash of the current content.
@@ -183,9 +188,11 @@ func (r *Requirement) Clone() *Requirement {
 	c.Labels = slices.Clone(r.Labels)
 	c.Fields = maps.Clone(r.Fields)
 	c.Content = maps.Clone(r.Content)
+	c.Attachments = slices.Clone(r.Attachments)
 	c.Links = slices.Clone(r.Links)
 	c.Log = slices.Clone(r.Log)
 	c.Versions = maps.Clone(r.Versions)
+	c.Files = maps.Clone(r.Files)
 	return &c
 }
 

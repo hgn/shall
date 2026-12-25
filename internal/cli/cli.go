@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"shall/internal/gitx"
 	"shall/internal/repo"
@@ -30,30 +32,37 @@ type Env struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Getenv func(string) string
+	// Terminal states that Stdout is a terminal.
+	Terminal bool
 }
 
 const usage = `usage: shall <command> [arguments] [--json]
 
 read:
   show <id or anchor> [--log] [--versions]
-  list [--group <group>] [--label <label>]...
+  show <id or anchor> --attachment <name>
+  list [--group <group>] [--labels <labels>]
   diff <anchor> <anchor>
   check
   outdated [--against <commit or branch>] <anchor>... | -
 
 write:
   init [<directory>]
-  new --text <text> [<field> <value>]... -m <message>
-  modify <id> <field> <value>... -m <message>
+  new --text <text> [<field option>]... -m <message>
+  modify <id> <field option>... -m <message>
   link <id> refines|depends-on|replaces <id> -m <message>
   unlink <id> refines|depends-on|replaces <id> -m <message>
+  attach <id> <file> --description <text> [--content] [--name <name>] [--type <type>]
+         -m <message>
+  detach <id> <name> -m <message>
   group [add|remove <group>]
   label [add|remove <label>]
   field [add <name> --type <type> --default <value> [--content] | remove <name>]
+  recover [--discard]
 
-fields: status group labels rationale x-... content.text content.formal
-        content.formal-language content.x-...
-A value of - is read from standard input. Use -- before values that start with --.
+field options: --text --formal --formal-language --status --group --labels --rationale
+               --x-...
+A value of - is read from standard input.
 Exit codes: 0 success, 1 findings, 2 the command failed.
 `
 
@@ -62,6 +71,7 @@ type result struct {
 	json map[string]any
 	text strings.Builder
 	code int
+	raw  []byte // replaces text for the bytes of an attachment
 }
 
 func newResult() *result { return &result{json: map[string]any{}} }
@@ -81,26 +91,45 @@ func failf(format string, args ...any) error {
 }
 
 type command struct {
-	run   func(context.Context, *invocation) (*result, error)
-	flags map[string]bool // flag name -> takes a value
+	run    func(context.Context, *invocation) (*result, error)
+	flags  []string
+	fields bool // accepts the field options
 }
 
 var commands = map[string]command{
-	"init":   {run: runInit},
-	"new":    {run: runNew, flags: map[string]bool{"--text": true, "-m": true}},
-	"modify": {run: runModify, flags: map[string]bool{"-m": true}},
-	"link":   {run: runLink, flags: map[string]bool{"-m": true}},
-	"unlink": {run: runUnlink, flags: map[string]bool{"-m": true}},
-	"group":  {run: runGroup, flags: map[string]bool{"-m": true}},
-	"label":  {run: runLabel, flags: map[string]bool{"-m": true}},
-	"field": {run: runField, flags: map[string]bool{
-		"-m": true, "--type": true, "--default": true, "--content": false}},
-	"show": {run: runShow, flags: map[string]bool{"--log": false, "--versions": false}},
-	"list": {run: runList, flags: map[string]bool{
-		"--group": true, "--label": true, "--filter": true}},
+	"init":   {run: runInit, flags: []string{"-m"}},
+	"new":    {run: runNew, flags: []string{"-m"}, fields: true},
+	"modify": {run: runModify, flags: []string{"-m"}, fields: true},
+	"link":   {run: runLink, flags: []string{"-m"}},
+	"unlink": {run: runUnlink, flags: []string{"-m"}},
+	"attach": {run: runAttach, flags: []string{
+		"-m", "--description", "--content", "--name", "--type"}},
+	"detach": {run: runDetach, flags: []string{"-m"}},
+	"group":  {run: runGroup, flags: []string{"-m"}},
+	"label":  {run: runLabel, flags: []string{"-m"}},
+	"field": {run: runField, flags: []string{
+		"-m", "--type", "--default", "--content"}},
+	"recover":  {run: runRecover, flags: []string{"-m", "--discard"}},
+	"show":     {run: runShow, flags: []string{"--log", "--versions", "--attachment"}},
+	"list":     {run: runList, flags: []string{"--group", "--labels", "--filter"}},
 	"diff":     {run: runDiff},
 	"check":    {run: runCheck},
-	"outdated": {run: runOutdated, flags: map[string]bool{"--against": true}},
+	"outdated": {run: runOutdated, flags: []string{"--against"}},
+}
+
+// options says of every known option whether it takes a value. Options named
+// "--x-..." are custom fields and take one too.
+var options = map[string]bool{
+	"-m": true, "--text": true, "--formal": true, "--formal-language": true,
+	"--status": true, "--group": true, "--labels": true, "--rationale": true,
+	"--description": true, "--name": true, "--type": true, "--default": true,
+	"--attachment": true, "--filter": true, "--against": true,
+	"--content": false, "--discard": false, "--log": false, "--versions": false,
+	"--json": false, "--help": false, "-h": false,
+}
+
+var fieldOptions = []string{
+	"--text", "--formal", "--formal-language", "--status", "--group", "--labels", "--rationale",
 }
 
 var notImplemented = []string{
@@ -112,21 +141,21 @@ type invocation struct {
 	env   Env
 	name  string
 	args  []string
-	flags map[string][]string
-	stdin bool // standard input has been used
+	flags map[string]string
+	line  []string // the command as typed, without --json
+	stdin bool     // standard input has been used
 
 	warnings []repo.Finding
 }
 
-func (in *invocation) has(flag string) bool { return len(in.flags[flag]) > 0 }
+func (in *invocation) has(flag string) bool {
+	_, ok := in.flags[flag]
+	return ok
+}
 
-// flag returns the value of a flag that may be given once.
 func (in *invocation) flag(name string) (string, bool) {
-	v := in.flags[name]
-	if len(v) == 0 {
-		return "", false
-	}
-	return v[0], true
+	v, ok := in.flags[name]
+	return v, ok
 }
 
 // value replaces "-" with the content of standard input.
@@ -165,68 +194,94 @@ func (in *invocation) wantArgs(minimum, maximum int, form string) error {
 	return nil
 }
 
-func parse(env Env, args []string) (in *invocation, help bool, err error) {
-	in = &invocation{env: env, flags: map[string][]string{}}
-	var cmd command
+// parse reads the whole command line even after a mistake, so that --json is
+// honored in the report of it. Options and arguments may come in any order.
+func parse(env Env, args []string) (in *invocation, err error) {
+	in = &invocation{env: env, flags: map[string]string{}}
+	fail := func(e error) {
+		if err == nil {
+			err = e
+		}
+	}
+	var given []string
 	literal := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		isFlag := !literal && (strings.HasPrefix(a, "--") || a == "-m" || a == "-h")
+		if a != "--json" {
+			in.line = append(in.line, word(a))
+		}
 		switch {
 		case a == "--" && !literal:
 			literal = true
 		case !isFlag && in.name == "":
 			in.name = a
-			if slices.Contains(notImplemented, a) {
-				return in, false, failf("%q is not implemented in this prototype", a)
-			}
-			var ok bool
-			if cmd, ok = commands[a]; !ok {
-				return in, false, failf("unknown command %q, see shall --help", a)
-			}
 		case !isFlag:
 			in.args = append(in.args, a)
-		case a == "--help" || a == "-h":
-			return in, true, nil
-		case a == "--json":
 		default:
 			name, value, inline := strings.Cut(a, "=")
 			if name == "--message" {
 				name = "-m"
 			}
-			takesValue, ok := cmd.flags[name]
+			takesValue, ok := options[name]
+			if !ok && strings.HasPrefix(name, "--x-") {
+				takesValue, ok = true, true
+			}
 			switch {
 			case !ok:
-				return in, false, failf("unknown flag %q for this command", name)
+				fail(failf("unknown option %q", name))
+				continue
 			case !takesValue && inline:
-				return in, false, failf("%s takes no value", name)
+				fail(failf("%s takes no value", name))
 			case takesValue && !inline:
 				if i++; i == len(args) {
-					return in, false, failf("%s needs a value", name)
+					fail(failf("%s needs a value", name))
+					continue
 				}
 				value = args[i]
+				in.line = append(in.line, word(value))
 			}
-			if len(in.flags[name]) > 0 && name != "--label" && name != "--group" {
-				return in, false, failf("%s is given twice", name)
+			if in.has(name) {
+				fail(failf("%s is given twice", name))
+				continue
 			}
-			in.flags[name] = append(in.flags[name], value)
+			in.flags[name] = value
+			given = append(given, name)
 		}
 	}
-	return in, false, nil
+	if in.has("--help") || in.has("-h") || in.name == "" {
+		return in, err
+	}
+	if slices.Contains(notImplemented, in.name) {
+		return in, failf("%q is not implemented in this prototype", in.name)
+	}
+	cmd, ok := commands[in.name]
+	if !ok {
+		return in, failf("unknown command %q, see shall --help", in.name)
+	}
+	for _, name := range given {
+		isField := slices.Contains(fieldOptions, name) || strings.HasPrefix(name, "--x-")
+		if name != "--json" && !slices.Contains(cmd.flags, name) && !(cmd.fields && isField) {
+			fail(failf("%s is not an option of shall %s", name, in.name))
+		}
+	}
+	return in, err
+}
+
+// word quotes an argument where the command line would be unreadable without.
+func word(s string) string {
+	if s == "" || strings.ContainsFunc(s, unicode.IsSpace) {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // Run executes one command line and returns the exit code.
 func Run(ctx context.Context, env Env, args []string) int {
-	asJSON := false
-	for _, a := range args {
-		if a == "--" {
-			break
-		}
-		asJSON = asJSON || a == "--json"
-	}
-	in, help, err := parse(env, args)
+	in, err := parse(env, args)
+	asJSON := in.has("--json")
 	switch {
-	case help:
+	case in.has("--help") || in.has("-h"):
 		fmt.Fprint(env.Stdout, usage)
 		return ExitOK
 	case err == nil && in.name == "":
@@ -247,15 +302,19 @@ func Run(ctx context.Context, env Env, args []string) int {
 	if len(in.warnings) > 0 {
 		res.json["errors"] = in.warnings
 		for _, f := range in.warnings {
-			fmt.Fprintf(env.Stderr, "error: %s: %s\n", f.Code, f.Message)
+			fmt.Fprintf(env.Stderr, "error: %s\n", findingText(f))
 		}
 	}
+	out := res.raw
+	if out == nil {
+		out = []byte(res.text.String())
+	}
 	if asJSON {
-		if err := writeJSON(env.Stdout, res.json); err != nil {
-			fmt.Fprintln(env.Stderr, "shall:", err)
-			return ExitFailed
-		}
-	} else if _, err := io.WriteString(env.Stdout, res.text.String()); err != nil {
+		err = writeJSON(env.Stdout, res.json)
+	} else {
+		_, err = env.Stdout.Write(out)
+	}
+	if err != nil {
 		fmt.Fprintln(env.Stderr, "shall:", err)
 		return ExitFailed
 	}
@@ -294,10 +353,14 @@ func report(env Env, asJSON bool, err error) int {
 }
 
 func findingText(f repo.Finding) string {
-	if f.ID == "" {
+	var ids []string
+	for _, id := range f.IDs {
+		ids = append(ids, fmt.Sprintf("%.8s", id))
+	}
+	if len(ids) == 0 {
 		return f.Code + "  " + f.Message
 	}
-	return fmt.Sprintf("%.8s  %s  %s", f.ID, f.Code, f.Message)
+	return strings.Join(ids, ",") + "  " + f.Code + "  " + f.Message
 }
 
 // root returns the Shall repository that contains the working directory.
@@ -313,30 +376,41 @@ func root(ctx context.Context, env Env) (gitx.Repo, error) {
 	return git, nil
 }
 
-// load reads the working tree for a command that does not change it. Files that
-// cannot be parsed stop it, missing partners are passed on as warnings.
-func (in *invocation) load(ctx context.Context) (gitx.Repo, *repo.Repository, error) {
+// load reads and checks the working tree for a command that does not change
+// it. The findings are for the command to report, see concern.
+func (in *invocation) load(ctx context.Context) (*repo.Repository, []repo.Finding, error) {
 	git, err := root(ctx, in.env)
 	if err != nil {
-		return git, nil, err
+		return nil, nil, err
 	}
 	snap, err := repo.ReadDir(git.Dir)
 	if err != nil {
-		return git, nil, err
+		return nil, nil, err
 	}
-	r, err := in.decode(snap)
-	return git, r, err
+	r, errs, _, err := repo.Load(snap)
+	return r, errs, err
 }
 
-func (in *invocation) decode(snap repo.Snapshot) (*repo.Repository, error) {
-	r, findings, err := repo.Decode(snap)
-	if err != nil {
-		return nil, err
+// concern keeps the errors that a reading command has to report: those of the
+// repository as a whole and those of the requirements it outputs.
+func (in *invocation) concern(errs []repo.Finding, ids ...string) {
+	for _, f := range errs {
+		if len(f.IDs) == 0 || slices.ContainsFunc(f.IDs, func(id string) bool {
+			return slices.Contains(ids, id)
+		}) {
+			in.warnings = append(in.warnings, f)
+		}
 	}
-	if len(findings) > 0 {
-		return nil, &failure{message: "the repository has files that cannot be read",
-			errors: findings}
+}
+
+// resolve is repo.Resolve, but explains an unknown ID by the errors that may
+// have made a requirement unreadable.
+func resolve(r *repo.Repository, errs []repo.Finding, arg string) (
+	*repo.Requirement, string, error,
+) {
+	req, version, err := r.Resolve(arg)
+	if errors.Is(err, repo.ErrUnknown) && len(errs) > 0 {
+		return nil, "", &failure{message: err.Error(), errors: errs}
 	}
-	in.warnings = r.RemoteFindings()
-	return r, nil
+	return req, version, err
 }

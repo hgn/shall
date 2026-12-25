@@ -207,6 +207,9 @@ func decodeConfig(data []byte, errs *[]string) (Config, error) {
 			}
 			ft := newTable(def, ConfigFile+": field "+name, errs)
 			f := Field{Type: ft.str("type", true), Content: ft.boolean("content")}
+			if _, ok := def["retired"]; ok {
+				f.Retired = ft.boolean("retired")
+			}
 			if v, ok := ft.get("default", true); ok {
 				f.Default = ft.value("default", v)
 				if TypeOf(f.Default) != f.Type {
@@ -267,6 +270,13 @@ func decodeContent(m map[string]any, where string, errs *[]string) map[string]an
 		}
 		out[k] = s
 	}
+	if _, ok := m[attachmentKey]; ok {
+		list := t.attachments(attachmentKey)
+		if len(list) == 0 {
+			t.fail("%q must not be empty", attachmentKey)
+		}
+		out[attachmentKey] = AttachmentList(list)
+	}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if strings.HasPrefix(k, "x-") {
 			v, _ := t.get(k, true)
@@ -284,6 +294,8 @@ func decodeSet(m map[string]any, where string, errs *[]string) map[string]any {
 		switch {
 		case k == "status" || k == "rationale":
 			out[k] = t.str(k, true)
+		case k == attachmentKey:
+			out[k] = AttachmentList(t.attachments(k))
 		case k == "group" || k == "labels":
 			out[k] = anyList(t.strings(k, true))
 		case strings.HasPrefix(k, "x-"):
@@ -387,6 +399,7 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 		Fields:    map[string]any{},
 		Content:   map[string]any{},
 		Versions:  map[string]map[string]any{},
+		Files:     map[string][]byte{},
 	}
 	if r.ID != id {
 		t.fail("id %q does not match the directory name", r.ID)
@@ -406,6 +419,15 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 	}
 	if c, ok := t.sub("content", true); ok {
 		r.Content = decodeContent(c, where+": content", errs)
+	}
+	if _, ok := m[attachmentKey]; ok {
+		r.Attachments = t.attachments(attachmentKey)
+	}
+	for _, a := range r.Attachments {
+		if slices.ContainsFunc(ContentAttachments(r.Content),
+			func(b Attachment) bool { return a.Name == b.Name }) {
+			t.fail("the attachment name %q is used in both places", a.Name)
+		}
 	}
 	for _, lm := range t.tables("link", false) {
 		lt := newTable(lm, where+": link", errs)
@@ -433,7 +455,7 @@ func Decode(snap Snapshot) (*Repository, []Finding, error) {
 	var findings []Finding
 	report := func(code, id string, errs []string) {
 		for _, m := range errs {
-			findings = append(findings, Finding{Code: code, ID: id, Message: m})
+			findings = append(findings, finding(code, m, id))
 		}
 	}
 
@@ -441,7 +463,8 @@ func Decode(snap Snapshot) (*Repository, []Finding, error) {
 	data := snap[ConfigFile]
 	if data == nil {
 		errs = append(errs, ConfigFile+": missing or not a regular file")
-		repo.Config.Fields = map[string]Field{}
+		repo.Config = Config{Groups: [][]string{}, Labels: []string{},
+			Fields: map[string]Field{}, Remotes: []Remote{}}
 	} else {
 		var err error
 		if repo.Config, err = decodeConfig(data, &errs); err != nil {
@@ -450,43 +473,50 @@ func Decode(snap Snapshot) (*Repository, []Finding, error) {
 	}
 	report("format", "", errs)
 
-	versions := map[string][]string{} // requirement ID -> version file paths
+	// Files that belong to a requirement are handled once all of them are read.
+	var versions, attachments []string
 	for _, p := range slices.Sorted(maps.Keys(snap)) {
 		if p == ConfigFile {
 			continue
 		}
 		parts := strings.Split(p, "/")
+		id := ""
+		if len(parts) > 2 && uuidPattern.MatchString(parts[1]) {
+			id = parts[1]
+		}
 		switch {
 		case snap[p] == nil:
-		case len(parts) == 3 && uuidPattern.MatchString(parts[1]) && parts[2] == requirementFile:
+		case id != "" && len(parts) == 3 && parts[2] == requirementFile:
 			var errs []string
-			if r := decodeRequirement(parts[1], snap[p], &errs); r != nil {
-				repo.Requirements[r.ID] = r
+			if r := decodeRequirement(id, snap[p], &errs); r != nil {
+				repo.Requirements[id] = r
 			}
-			report("format", parts[1], errs)
+			report("format", id, errs)
 			continue
-		case len(parts) == 4 && uuidPattern.MatchString(parts[1]) && parts[2] == versionsDir &&
+		case id != "" && len(parts) == 4 && parts[2] == versionsDir &&
 			strings.HasSuffix(parts[3], ".toml") &&
 			hashPattern.MatchString(strings.TrimSuffix(parts[3], ".toml")):
-			versions[parts[1]] = append(versions[parts[1]], p)
+			versions = append(versions, p)
+			continue
+		case id != "" && len(parts) == 4 && parts[2] == attachmentsDir &&
+			hashPattern.MatchString(parts[3]):
+			attachments = append(attachments, p)
 			continue
 		}
-		report("format", "", []string{p + ": unknown file"})
+		report("format", id, []string{p + ": unknown file"})
 	}
 
-	for _, id := range slices.Sorted(maps.Keys(versions)) {
-		r := repo.Requirements[id]
-		for _, p := range versions[id] {
-			if snap[path.Join(RequirementsDir, id, requirementFile)] == nil {
-				report("format", id, []string{p + ": " + requirementFile + " is missing"})
-				continue
-			}
-			var errs []string
-			m, ok := parseTOML(snap[p], p, &errs)
-			if !ok {
-				report("format", id, errs)
-				continue
-			}
+	owner := func(p string) (string, *Requirement) {
+		id := strings.Split(p, "/")[1]
+		if snap[RequirementPath(id)] == nil {
+			report("format", id, []string{p + ": " + requirementFile + " is missing"})
+		}
+		return id, repo.Requirements[id]
+	}
+	for _, p := range versions {
+		id, r := owner(p)
+		var errs []string
+		if m, ok := parseTOML(snap[p], p, &errs); ok {
 			t := newTable(m, p, &errs)
 			c, ok := t.sub("content", true)
 			t.done()
@@ -499,7 +529,16 @@ func Decode(snap Snapshot) (*Repository, []Finding, error) {
 					r.Versions[name] = content
 				}
 			}
-			report("format", id, errs)
+		}
+		report("format", id, errs)
+	}
+	for _, p := range attachments {
+		id, r := owner(p)
+		if FileHash(snap[p]) != path.Base(p) {
+			report("attachment-hash", id, []string{p + ": content does not match the file name"})
+		}
+		if r != nil {
+			r.Files[path.Base(p)] = snap[p]
 		}
 	}
 	return repo, findings, nil

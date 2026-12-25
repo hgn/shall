@@ -78,7 +78,7 @@ func (in *invocation) write(ctx context.Context, message string,
 		return nil, err
 	}
 	defer unlock()
-	if err := git.CheckClean(ctx); err != nil {
+	if err := checkClean(ctx, git); err != nil {
 		return nil, err
 	}
 	snap, err := repo.ReadDir(git.Dir)
@@ -90,8 +90,8 @@ func (in *invocation) write(ctx context.Context, message string,
 		return nil, err
 	}
 	if len(errs) > 0 {
-		return nil, &failure{message: "the repository is invalid, nothing was changed",
-			errors: errs}
+		return nil, &failure{message: "the repository is invalid, nothing was changed " +
+			"(shall recover returns to the last valid state)", errors: errs}
 	}
 
 	m := &mutation{repo: before, snap: snap, files: map[string][]byte{}, message: message,
@@ -126,16 +126,38 @@ func (in *invocation) write(ctx context.Context, message string,
 		return slices.ContainsFunc(m.changed, func(c change) bool { return c.ID == id })
 	}
 	for _, n := range notices {
-		if isChanged(n.ID) || isChanged(n.Target) {
+		if slices.ContainsFunc(n.IDs, isChanged) || isChanged(n.Target) {
 			out.notices = append(out.notices, n)
 		}
 	}
-	commitMessage := message
-	if commitMessage == "" {
-		commitMessage = strings.Join(append([]string{in.name}, in.args...), " ")
-	}
-	out.commit, err = git.Commit(ctx, m.files, commitMessage+"\n")
+	out.commit, err = git.Commit(ctx, m.files, in.commitMessage(message))
 	return out, err
+}
+
+// commitMessage defaults to the command itself.
+func (in *invocation) commitMessage(message string) string {
+	if message == "" {
+		message = strings.Join(in.line, " ")
+	}
+	return message + "\n"
+}
+
+// scope is what Shall keeps its data in.
+var scope = []string{repo.ConfigFile, repo.RequirementsDir}
+
+// checkClean fails if a write command must not run.
+func checkClean(ctx context.Context, git gitx.Repo) error {
+	if err := git.CheckPending(ctx); err != nil {
+		return err
+	}
+	changes, err := git.Changes(ctx, scope...)
+	if err != nil {
+		return err
+	}
+	if len(changes) > 0 {
+		return failf("there are uncommitted changes:\n  %s", strings.Join(changes, "\n  "))
+	}
+	return nil
 }
 
 // put records the new state of a requirement and appends the log entry that
@@ -160,6 +182,10 @@ func (m *mutation) put(old, cur *repo.Requirement) error {
 	set("group", stringList(cur.Group), !slices.Equal(cur.Group, prev.Group))
 	set("labels", stringList(cur.Labels), !slices.Equal(cur.Labels, prev.Labels))
 	set("rationale", cur.Rationale, cur.Rationale != prev.Rationale)
+	// A new requirement has no attachments, and a missing list equals an empty one.
+	if !slices.Equal(cur.Attachments, prev.Attachments) {
+		entry.Set["attachment"] = repo.AttachmentList(cur.Attachments)
+	}
 	for k, v := range cur.Fields {
 		p, had := prev.Fields[k]
 		set(k, v, !had || p != v)
@@ -230,23 +256,31 @@ func parseScalar(typ, value string) (any, error) {
 	return nil, failf("unknown type %q, use string, integer or boolean", typ)
 }
 
-// assign applies "<field> <value>" pairs to a requirement.
-func (in *invocation) assign(cfg *repo.Config, req *repo.Requirement, pairs []string) error {
-	if len(pairs)%2 != 0 {
-		return failf("field %q has no value", pairs[len(pairs)-1])
-	}
-	seen := map[string]bool{}
-	for i := 0; i < len(pairs); i += 2 {
-		name := pairs[i]
-		if seen[name] {
-			return failf("field %q is given twice", name)
+// givenFields returns the field options of the command line, standard fields in
+// a fixed order first. --formal comes before --formal-language on purpose.
+func (in *invocation) givenFields() []string {
+	var names []string
+	for _, n := range fieldOptions {
+		if in.has(n) {
+			names = append(names, n)
 		}
-		seen[name] = true
-		value, err := in.normalized(name, pairs[i+1])
+	}
+	for _, n := range slices.Sorted(maps.Keys(in.flags)) {
+		if strings.HasPrefix(n, "--x-") {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// assign applies the field options to a requirement.
+func (in *invocation) assign(cfg *repo.Config, req *repo.Requirement) error {
+	for _, option := range in.givenFields() {
+		value, err := in.normalized(option, in.flags[option])
 		if err != nil {
 			return err
 		}
-		if err := assignOne(cfg, req, name, value); err != nil {
+		if err := assignOne(cfg, req, strings.TrimPrefix(option, "--"), value); err != nil {
 			return err
 		}
 	}
@@ -279,42 +313,42 @@ func assignOne(cfg *repo.Config, req *repo.Requirement, name, value string) erro
 		}
 	case "rationale":
 		req.Rationale = value
-	case "content.text":
-		req.Content["text"] = value
-	case "content.formal", "content.formal-language":
-		key := strings.TrimPrefix(name, "content.")
+	case "text":
+		req.Content[name] = value
+	case "formal":
 		if value == "" {
-			delete(req.Content, key)
+			delete(req.Content, "formal")
+			delete(req.Content, "formal-language")
 		} else {
-			req.Content[key] = value
+			req.Content[name] = value
+		}
+	case "formal-language":
+		if value == "" {
+			delete(req.Content, name)
+		} else {
+			req.Content[name] = value
 		}
 	default:
-		key, inContent := strings.CutPrefix(name, "content.")
-		if !repo.ValidFieldName(key) {
-			return failf("unknown field %q", name)
-		}
-		f, ok := cfg.Fields[key]
-		if !ok {
+		f, ok := cfg.Fields[name]
+		switch {
+		case !ok:
 			return &failure{message: "nothing was changed", errors: []repo.Finding{{
-				Code: "undeclared", Message: fmt.Sprintf("field %q is not declared", key)}}}
-		}
-		if f.Content != inContent {
-			if f.Content {
-				return failf("%q is a content field, use content.%s", key, key)
-			}
-			return failf("%q is not a content field, use %s", key, key)
+				Code: "undeclared", IDs: []string{},
+				Message: fmt.Sprintf("field %q is not declared", name)}}}
+		case f.Retired:
+			return failf("field %q is retired and cannot be set", name)
 		}
 		v, err := parseScalar(f.Type, value)
 		if err != nil {
 			return err
 		}
 		target := req.Fields
-		if inContent {
+		if f.Content {
 			target = req.Content
 		}
 		// A missing field counts as its default, so writing that changes nothing.
-		if _, had := target[key]; had || v != f.Default {
-			target[key] = v
+		if _, had := target[name]; had || v != f.Default {
+			target[name] = v
 		}
 	}
 	return nil
@@ -332,10 +366,7 @@ func newUUID() string {
 // form names the changed requirements only if show is set.
 func writeResult(o *outcome, show bool) *result {
 	res := newResult()
-	res.json["commit"] = nil
-	if o.commit != "" {
-		res.json["commit"] = o.commit
-	}
+	res.json["commit"] = commitValue(o.commit)
 	res.json["changed"] = append([]change{}, o.changed...)
 	for _, c := range o.changed {
 		if !show {
@@ -352,14 +383,30 @@ func writeResult(o *outcome, show bool) *result {
 	return res
 }
 
+// commitValue is the commit in JSON output, null if there is none.
+func commitValue(commit string) any {
+	if commit == "" {
+		return nil
+	}
+	return commit
+}
+
 func addNotices(res *result, r *repo.Repository, notices []repo.Finding) {
 	if len(notices) == 0 {
 		return
 	}
 	res.json["notices"] = notices
 	for _, n := range notices {
-		res.printf("notice: %s  %s  %s\n", r.ShortID(n.ID), n.Code, n.Message)
+		res.printf("notice: %s  %s  %s\n", shortIDs(r, n.IDs), n.Code, n.Message)
 	}
+}
+
+func shortIDs(r *repo.Repository, ids []string) string {
+	short := make([]string, len(ids))
+	for i, id := range ids {
+		short[i] = r.ShortID(id)
+	}
+	return strings.Join(short, ",")
 }
 
 func (in *invocation) nothingToDo(o *outcome) {
@@ -369,18 +416,16 @@ func (in *invocation) nothingToDo(o *outcome) {
 }
 
 func runNew(ctx context.Context, in *invocation) (*result, error) {
+	const form = "new --text <text> [<field option>]... -m <message>"
+	if err := in.wantArgs(0, 0, form); err != nil {
+		return nil, err
+	}
 	message, err := in.message(true)
 	if err != nil {
 		return nil, err
 	}
-	text, ok := in.flag("--text")
-	if !ok {
-		return nil, failf("usage: shall new --text <text> [<field> <value>]... -m <message>")
-	}
-	for i := 0; i < len(in.args); i += 2 {
-		if in.args[i] == "content.text" {
-			return nil, failf("content.text is already given with --text")
-		}
+	if !in.has("--text") {
+		return nil, failf("usage: shall %s", form)
 	}
 	o, err := in.write(ctx, message, func(m *mutation) error {
 		req := &repo.Requirement{
@@ -391,14 +436,15 @@ func runNew(ctx context.Context, in *invocation) (*result, error) {
 			return errors.New("the random ID is already in use, try again")
 		}
 		for name, f := range m.repo.Config.Fields {
-			if f.Content {
+			switch {
+			case f.Retired:
+			case f.Content:
 				req.Content[name] = f.Default
-			} else {
+			default:
 				req.Fields[name] = f.Default
 			}
 		}
-		pairs := append([]string{"content.text", text}, in.args...)
-		if err := in.assign(&m.repo.Config, req, pairs); err != nil {
+		if err := in.assign(&m.repo.Config, req); err != nil {
 			return err
 		}
 		return m.put(nil, req)
@@ -424,8 +470,12 @@ func current(r *repo.Repository, arg string) (*repo.Requirement, error) {
 }
 
 func runModify(ctx context.Context, in *invocation) (*result, error) {
-	if err := in.wantArgs(3, -1, "modify <id> <field> <value>... -m <message>"); err != nil {
+	const form = "modify <id> <field option>... -m <message>"
+	if err := in.wantArgs(1, 1, form); err != nil {
 		return nil, err
+	}
+	if len(in.givenFields()) == 0 {
+		return nil, failf("usage: shall %s", form)
 	}
 	message, err := in.message(true)
 	if err != nil {
@@ -437,7 +487,7 @@ func runModify(ctx context.Context, in *invocation) (*result, error) {
 			return err
 		}
 		req := old.Clone()
-		if err := in.assign(&m.repo.Config, req, in.args[1:]); err != nil {
+		if err := in.assign(&m.repo.Config, req); err != nil {
 			return err
 		}
 		return m.put(old, req)
@@ -519,15 +569,27 @@ func (in *invocation) declaration(ctx context.Context, key string,
 	view func(*repo.Config, *result),
 	apply func(*repo.Config) (bool, error)) (*result, error) {
 
+	return in.declarationWith(ctx, key, view, func(*repo.Repository) {}, apply)
+}
+
+// declarationWith is declaration for a change that depends on the requirements,
+// which inspect gets to see first.
+func (in *invocation) declarationWith(ctx context.Context, key string,
+	view func(*repo.Config, *result), inspect func(*repo.Repository),
+	apply func(*repo.Config) (bool, error)) (*result, error) {
+
 	res := newResult()
 	if len(in.args) == 0 {
-		if len(in.flags) > 0 {
-			return nil, failf("shall %s without add or remove takes no flags", in.name)
+		for name := range in.flags {
+			if name != "--json" {
+				return nil, failf("shall %s without add or remove takes no options", in.name)
+			}
 		}
-		_, r, err := in.load(ctx)
+		r, errs, err := in.load(ctx)
 		if err != nil {
 			return nil, err
 		}
+		in.concern(errs)
 		view(&r.Config, res)
 		return res, nil
 	}
@@ -536,6 +598,7 @@ func (in *invocation) declaration(ctx context.Context, key string,
 		return nil, err
 	}
 	o, err := in.write(ctx, message, func(m *mutation) error {
+		inspect(m.repo)
 		cfg := m.repo.Config
 		cfg.Groups, cfg.Labels = slices.Clone(cfg.Groups), slices.Clone(cfg.Labels)
 		cfg.Fields = maps.Clone(cfg.Fields)
@@ -554,9 +617,7 @@ func (in *invocation) declaration(ctx context.Context, key string,
 	in.nothingToDo(o)
 	view(&o.repo.Config, res)
 	res.text.Reset()
-	if o.commit != "" {
-		res.json["commit"] = o.commit
-	}
+	res.json["commit"] = commitValue(o.commit)
 	return res, nil
 }
 
@@ -595,16 +656,22 @@ func runGroup(ctx context.Context, in *invocation) (*result, error) {
 	}
 	return in.declaration(ctx, "group", view, func(c *repo.Config) (bool, error) {
 		i := slices.IndexFunc(c.Groups, func(g []string) bool { return slices.Equal(g, path) })
-		if remove == (i < 0) {
-			return false, nil
-		}
 		if remove {
+			if i < 0 {
+				return false, nil
+			}
 			c.Groups = slices.Delete(c.Groups, i, i+1)
-		} else {
-			c.Groups = append(c.Groups, path)
-			slices.SortFunc(c.Groups, slices.Compare)
+			return true, nil
 		}
-		return true, nil
+		changed := false
+		for n := range path {
+			if parent := path[:n+1]; !c.HasGroup(parent) {
+				c.Groups = append(c.Groups, parent)
+				changed = true
+			}
+		}
+		slices.SortFunc(c.Groups, slices.Compare)
+		return changed, nil
 	})
 }
 
@@ -679,27 +746,82 @@ func runField(ctx context.Context, in *invocation) (*result, error) {
 			if f.Content {
 				res.printf("  content")
 			}
+			if f.Retired {
+				res.printf("  retired")
+			}
 			res.printf("\n")
 		}
 	}
-	return in.declaration(ctx, "field", view, func(c *repo.Config) (bool, error) {
+	var used bool
+	return in.declarationWith(ctx, "field", view, func(r *repo.Repository) {
+		used = fieldUsed(r, name)
+	}, func(c *repo.Config) (bool, error) {
 		old, exists := c.Fields[name]
 		switch {
-		case remove && exists:
-			delete(c.Fields, name)
-			return true, nil
-		case remove || (exists && old == field):
+		case remove && (!exists || old.Retired):
 			return false, nil
-		case exists:
-			return false, failf("field %q is already declared differently", name)
+		case remove && !used:
+			delete(c.Fields, name)
+		case remove:
+			old.Retired = true
+			c.Fields[name] = old
+		case !exists:
+			c.Fields[name] = field
+		case old.Type != field.Type || old.Content != field.Content:
+			return false, failf("field %q is already declared with another type or place", name)
+		case old.Retired:
+			c.Fields[name] = field // brought back, with the default given now
+		case old == field:
+			return false, nil
+		default:
+			return false, failf("field %q is already declared with another default", name)
 		}
-		c.Fields[name] = field
 		return true, nil
 	})
 }
 
+// fieldUsed reports whether a custom field appears in any requirement or log.
+func fieldUsed(r *repo.Repository, name string) bool {
+	in := func(m map[string]any) bool {
+		_, ok := m[name]
+		return ok
+	}
+	for _, req := range r.Requirements {
+		if in(req.Fields) || in(req.Content) {
+			return true
+		}
+		for _, c := range req.Versions {
+			if in(c) {
+				return true
+			}
+		}
+		for _, e := range req.Log {
+			if in(e.Set) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// enclosing returns the Git working tree that dir is or will be in.
+func enclosing(ctx context.Context, dir string) (gitx.Repo, bool) {
+	for {
+		if _, err := os.Stat(dir); err == nil || dir == filepath.Dir(dir) {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	top, err := gitx.TopLevel(ctx, dir)
+	return top, err == nil
+}
+
 func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	if err := in.wantArgs(0, 1, "init [<directory>]"); err != nil {
+		return nil, err
+	}
+	message, err := in.message(false)
+	if err != nil {
 		return nil, err
 	}
 	dir := in.env.Dir
@@ -708,6 +830,22 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 			dir = filepath.Join(in.env.Dir, dir)
 		}
 	}
+	res = newResult()
+	res.json["commit"] = nil
+	if outer, ok := enclosing(ctx, dir); ok {
+		_, err := os.Stat(filepath.Join(outer.Dir, repo.ConfigFile))
+		switch {
+		case err == nil:
+			fmt.Fprintln(in.env.Stderr, "shall: already a Shall repository, nothing to change")
+			return res, nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return nil, err
+		case outer.HasCommits(ctx):
+			return nil, failf("%s is a Git repository with commits and without %s, "+
+				"use a repository of its own", outer.Dir, repo.ConfigFile)
+		}
+	}
+
 	created, err := gitx.MkdirAll(dir)
 	defer func() {
 		if err != nil {
@@ -745,26 +883,7 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 		return nil, err
 	}
 	defer unlock()
-	if err := git.CheckClean(ctx); err != nil {
-		return nil, err
-	}
-
-	res = newResult()
-	if _, err := os.Stat(filepath.Join(dir, repo.ConfigFile)); err == nil {
-		snap, err := repo.ReadDir(dir)
-		if err != nil {
-			return nil, err
-		}
-		_, errs, _, err := repo.Load(snap)
-		if err != nil {
-			return nil, err
-		}
-		if len(errs) > 0 {
-			return nil, &failure{message: "there is an invalid repository already", errors: errs}
-		}
-		fmt.Fprintln(in.env.Stderr, "shall: already a Shall repository, nothing to change")
-		return res, nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	if err := checkClean(ctx, git); err != nil {
 		return nil, err
 	}
 	if _, err := os.Lstat(filepath.Join(dir, repo.RequirementsDir)); !errors.Is(err, fs.ErrNotExist) {
@@ -774,13 +893,41 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	if _, _, err := git.Author(ctx); err != nil {
 		return nil, err
 	}
+	attributes, err := gitAttributes(filepath.Join(dir, ".gitattributes"))
+	if err != nil {
+		return nil, err
+	}
 	config := repo.Config{SpecVersion: repo.SpecVersion}
-	commit, err := git.Commit(ctx,
-		map[string][]byte{repo.ConfigFile: repo.EncodeConfig(&config)},
-		"Initialize requirements repository\n")
+	commit, err := git.Commit(ctx, map[string][]byte{
+		repo.ConfigFile:  repo.EncodeConfig(&config),
+		".gitattributes": attributes,
+	}, in.commitMessage(message))
 	if err != nil {
 		return nil, err
 	}
 	res.json["commit"] = commit
 	return res, nil
+}
+
+// gitAttributes returns the content .gitattributes is to have. An existing file
+// is the user's and is only accepted, never rewritten.
+func gitAttributes(path string) ([]byte, error) {
+	const line = "* -text"
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []byte(line + "\n"), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var data []byte
+	if info.Mode().IsRegular() {
+		if data, err = os.ReadFile(path); err != nil {
+			return nil, err
+		}
+	}
+	if !slices.Contains(strings.Split(string(data), "\n"), line) {
+		return nil, failf(".gitattributes exists already, add the line %q to it", line)
+	}
+	return data, nil
 }

@@ -35,7 +35,9 @@ func Normalize(s string) (string, error) {
 	}
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
-	s = strings.TrimFunc(norm.NFC.String(s), unicode.IsSpace)
+	s = strings.TrimFunc(norm.NFC.String(s), func(r rune) bool {
+		return unicode.Is(unicode.White_Space, r)
+	})
 	for _, r := range s {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return "", errors.New("contains a control character other than LF and tab")

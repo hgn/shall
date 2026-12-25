@@ -105,11 +105,30 @@ func (w *writer) keys(m map[string]any, first ...string) {
 	}
 }
 
+// attachments writes one table per attachment under the given header.
+func (w *writer) attachments(header string, list []Attachment) {
+	for _, a := range list {
+		fmt.Fprintf(w, "\n[[%s]]\n", header)
+		w.kv("name", a.Name)
+		w.kv("type", a.Type)
+		w.kv("hash", a.Hash)
+		w.kv("description", a.Description)
+	}
+}
+
+// without returns m without the attachment list, which needs tables of its own.
+func without(m map[string]any) map[string]any {
+	m = maps.Clone(m)
+	delete(m, attachmentKey)
+	return m
+}
+
 // EncodeContent renders a file in versions/.
 func EncodeContent(content map[string]any) []byte {
 	var w writer
 	w.WriteString("[content]\n")
-	w.keys(content, "text", "formal", "formal-language")
+	w.keys(without(content), "text", "formal", "formal-language")
+	w.attachments("content."+attachmentKey, ContentAttachments(content))
 	return []byte(w.String())
 }
 
@@ -124,6 +143,7 @@ func EncodeRequirement(r *Requirement) []byte {
 	w.keys(r.Fields)
 	w.WriteString("\n")
 	w.Write(EncodeContent(r.Content))
+	w.attachments(attachmentKey, r.Attachments)
 	for _, l := range r.Links {
 		w.WriteString("\n[[link]]\n")
 		w.kv("type", l.Type)
@@ -148,7 +168,14 @@ func EncodeRequirement(r *Requirement) []byte {
 		}
 		if len(e.Set) > 0 {
 			w.WriteString("\n[log.set]\n")
-			w.keys(e.Set, "status", "group", "labels", "rationale")
+			w.keys(without(e.Set), "status", "group", "labels", "rationale")
+			if v, ok := e.Set[attachmentKey]; ok {
+				list := toAttachments(v)
+				if len(list) == 0 {
+					w.kv(attachmentKey, []any{})
+				}
+				w.attachments("log.set."+attachmentKey, list)
+			}
 		}
 	}
 	return []byte(w.String())
@@ -174,6 +201,9 @@ func EncodeConfig(c *Config) []byte {
 		w.kv("type", f.Type)
 		w.kv("default", f.Default)
 		w.kv("content", f.Content)
+		if f.Retired {
+			w.kv("retired", true)
+		}
 	}
 	for _, r := range c.Remotes {
 		w.WriteString("\n[[remote]]\n")
