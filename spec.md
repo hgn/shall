@@ -335,11 +335,13 @@ Checks are deterministic, do not use a model and do not judge content.
 - **Short forms.** UUIDs, versions and commits may be shortened to a prefix of at least four
   characters. If a prefix matches more than one candidate, the command fails and lists them.
 - **Bare ID.** Where an anchor is allowed, a bare ID means the current version.
-- **Field names.** `status`, `group`, `labels`, `rationale` and `x-...` name fields outside the
-  content, `content.text`, `content.formal`, `content.formal-language` and `content.x-...` fields
-  inside. `group` is given as `gui:left`, `labels` as a complete list separated by commas. An empty
-  value clears `group`, `labels` or `rationale`. An empty `content.formal` also clears
-  `content.formal-language`.
+- **Field options.** Every field is set with an option of the same name: `--text`, `--formal`,
+  `--formal-language`, `--status`, `--group`, `--labels`, `--rationale` and `--x-...`. Whether a
+  field belongs into `content` follows from its definition. `--group` takes the form `gui:left`,
+  `--labels` a complete list separated by commas. An empty value clears `--group`, `--labels` or
+  `--rationale`. An empty `--formal` also clears `formal-language`.
+- **Options.** `--name value` and `--name=value` are the same. Options and arguments may be mixed in
+  any order. No option may be given twice.
 - **Standard input.** The value `-` is read from standard input, at most once per command.
 - **Author and agent.** The author is the Git author. The agent is the value of the environment
   variable `SHALL_AGENT`, if it is set and not empty.
@@ -361,8 +363,8 @@ optional for the others, where the default message is the command itself.
 | Command | Effect |
 |---|---|
 | `shall init [<directory>]` | Create a repository with an empty configuration |
-| `shall new --text <text> [<field> <value>]... -m <message>` | Create a requirement, print its anchor |
-| `shall modify <id> <field> <value>... -m <message>` | Change one or more fields |
+| `shall new --text <text> [<field option>]... -m <message>` | Create a requirement, print its anchor |
+| `shall modify <id> <field option>... -m <message>` | Change one or more fields |
 | `shall link <id> <type> <id> -m <message>` | Add a link to the current version, or confirm it |
 | `shall unlink <id> <type> <id> -m <message>` | Remove a link |
 | `shall attach <id> <file> --description <text> [--content] [--name <name>] [--type <type>] -m <message>` | Attach a file, or replace the attachment with the same name |
@@ -411,7 +413,7 @@ repository there is nothing to commit.
 | Command | Result |
 |---|---|
 | `shall show <id or anchor> [--log] [--versions]` | One requirement with its links in both directions |
-| `shall list [--filter <expr>] [--group <group>] [--label <label>]...` | All matching requirements |
+| `shall list [--filter <expr>] [--group <group>] [--labels <labels>]` | All matching requirements |
 | `shall show <id or anchor> --attachment <name>` | The unchanged bytes of one attachment |
 | `shall diff <anchor> <anchor>` | Differences between two versions |
 | `shall check` | All findings in the whole repository |
@@ -423,10 +425,10 @@ repository there is nothing to commit.
   Everything outside `content` is always the current state.
 - `show` lists attachments with name, type, size and description, but never outputs their data
   unasked. `--attachment` refuses to write binary data to a terminal.
-- `--group` and `--label` with an undeclared name are an error.
+- `--group` and `--labels` with an undeclared name are an error.
 - If a requirement that is output has errors, the command MUST report them. It still succeeds.
 - `list` sorts by ID. If several conditions are given, all of them must hold. `--group` includes all
-  groups below.
+  groups below. `--labels` requires all labels given.
 - `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
   variable `req` is the requirement in the form of 8.6, without `links`, `backlinks` and `omitted`.
 - Whatever is left out MUST be mentioned, for example the existence of the log or shortened text.
@@ -460,7 +462,7 @@ the anchors from standard input, separated by whitespace.
 | `shall branch <name> [--worktree <directory>]` | Switch to a branch and create it if necessary, optionally in its own worktree |
 | `shall merge <branch>` | Merge a branch into the current one |
 | `shall merge --abort` | Give up a pending merge |
-| `shall resolve <id> --take ours\|theirs [<field> <value>]... -m <message>` | Decide a conflict |
+| `shall resolve <id> --take ours\|theirs [<field option>]... -m <message>` | Decide a conflict |
 | `shall clone <url> [<directory>]` | Copy a repository, including its partners |
 | `shall fetch` | Fetch news from the origin and from all partners, without changing the current state |
 | `shall push` | Send the current branch to the origin. Never overwrites anything there. |

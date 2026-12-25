@@ -199,7 +199,7 @@ Standard and custom fields can be queried with
 shall list --filter 'req.status == "active" && req["x-team"] != "network"'
 ```
 
-`shall list --group gui --label llr` is the short way for groups and labels. A group includes
+`shall list --group gui --labels llr` is the short way for groups and labels. A group includes
 everything below it.
 
 ### Relations
@@ -320,13 +320,13 @@ operations with a stable JSON output that programs can rely on. More convenient 
 | Group | Command | Purpose |
 |---|---|---|
 | Read | `shall show <id>` | Show a requirement, on request with `--log` or `--versions` |
-| | `shall list [--filter <expr>] [--group <group>] [--label <label>]` | Find requirements |
+| | `shall list [--filter <expr>] [--group <group>] [--labels <labels>]` | Find requirements |
 | | `shall diff <anchor> <anchor>` | Compare two versions |
 | | `shall check` | Check the repository |
 | | `shall outdated <anchor>...` | Show which of the given anchors are no longer current |
 | Write | `shall init` | Create a repository |
 | | `shall new --text <text>` | Create a requirement as `draft` |
-| | `shall modify <id> <field> <value>...` | Change one or more fields, including the content |
+| | `shall modify <id> --<field> <value>...` | Change one or more fields, including the content |
 | | `shall link <id> <type> <id>` | Add a link, or confirm it for the current target version |
 | | `shall unlink <id> <type> <id>` | Remove a link |
 | | `shall attach <id> <file>`, `shall detach <id> <name>` | Add, replace or remove an attachment |
@@ -352,15 +352,15 @@ $ shall new --text "Below 5 °C room temperature the heating turns on." -m "Pipe
 $ shall new --text "The sensor is accurate to 1 °C." -m "Data sheet of the chosen part"
 e581:44c7  draft
 $ shall link 7c2e depends-on e581 -m "The threshold relies on the accuracy"
-$ shall modify 7c2e content.text "Below 6 °C room temperature the heating turns on." \
-    status active -m "Leave room for the sensor error"
+$ shall modify 7c2e --text "Below 6 °C room temperature the heating turns on." \
+    --status active -m "Leave room for the sensor error"
 7c2e:a1f0 -> 7c2e:d93b  active
 ```
 
 Later a cheaper sensor is chosen, and the link shows up until someone has looked at it:
 
 ```
-$ shall modify e581 content.text "The sensor is accurate to 2 °C." -m "Cheaper part"
+$ shall modify e581 --text "The sensor is accurate to 2 °C." -m "Cheaper part"
 e581:44c7 -> e581:90be  draft
 notice: 7c2e  unresolved  depends-on e581:44c7, now e581:90be
 $ shall link 7c2e depends-on e581 -m "Checked, 6 °C still leaves enough room"
@@ -376,7 +376,7 @@ $ shall link 7c2e depends-on e581 -m "Checked, 6 °C still leaves enough room"
 
   ```
   $ shall apply -m "Cheaper sensor, threshold checked" <<'EOF'
-  modify e581 content.text "The sensor is accurate to 2 °C."
+  modify e581 --text "The sensor is accurate to 2 °C."
   link 7c2e depends-on e581
   EOF
   ```
