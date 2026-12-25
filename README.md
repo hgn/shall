@@ -226,8 +226,8 @@ fields, and links. One step makes one entry, even if it changes several things.
 - `message` says why the change was made. What changed is already in the entry.
 - `prev` names the preceding entries. A merge has two.
 - `id` is the SHA-256 hash of the entry including `prev`, so a later change to an old entry is
-  detected. This protects against accidents. Whoever recomputes all hashes on purpose can still
-  forge a log, and only signatures would prevent that.
+  detected. This protects against accidents. Whoever recomputes all hashes on purpose is found by
+  `shall check --history`, see below.
 
 Replaying the log gives exactly the current fields, links and version. `shall check` uses this to
 find changes that bypassed the log.
@@ -435,6 +435,17 @@ plain Git and merges in the web interface of a hosting service. `shall init` and
 install Git hooks that reject such commits locally. If an invalid state arises anyway, `shall`
 reports it as an error and does not try to repair it. `shall recover` returns to the last valid
 state in a new commit, so nothing is lost from the history.
+
+**Every copy is a witness.** There are three levels of protection:
+
+| Level | Protects against |
+|---|---|
+| Log and index | Accidental changes |
+| `shall check --history` | Logs changed afterwards, even if all hashes were adapted. Logs may only grow from commit to commit. |
+| `shall fetch` and recorded commits | A rewritten Git history. Every copy and every project that recorded a commit notices it. |
+
+This does not prevent a forgery, but it does not go unnoticed. Proving who made a change would need
+signatures, which may be added later.
 
 **It does not judge content.** It cannot tell whether two requirements contradict each other, or
 whether a formal statement matches its text. It provides the reliable basis on which another tool or

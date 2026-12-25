@@ -273,9 +273,10 @@ be changed or removed. The only exception is `shall recover`, which returns to a
 | `link-remove` | list of strings, `<type> <anchor>`, sorted | only if not empty |
 | `set` | table with the new values of changed fields outside `content` | only if not empty |
 
-Together with the index, the log reveals accidental changes, not deliberate forgery: whoever
-recomputes all hashes and adapts the index leaves a valid repository. Such a change can still be
-seen in the Git history. Proof of authorship needs signatures, which this version does not define.
+Together with the index, the log reveals accidental changes. Whoever recomputes all hashes and
+adapts the index leaves a repository that looks valid on its own. The comparison with the Git
+history finds that, see 7.1. Proof of authorship needs signatures, which this version does not
+define.
 
 `date` is the author date of the commit, or in a pending merge the time of `shall resolve`. For the
 hash, it is a string of the form `2026-12-25T18:00:00Z`.
@@ -353,6 +354,30 @@ A finding concerns the requirement in which it occurs, for links the one they st
 
 Checks are deterministic, do not use a model and do not judge content.
 
+### 7.1 Comparison with the history
+
+Logs only grow. `shall check --history` verifies this for all commits that lead to the current one.
+It is a separate option because it has to read the whole history.
+
+A commit is **sound** if
+
+1. it has none of the errors above, not counting `remote-missing`, and
+2. for every requirement, its log contains all entry IDs that the nearest sound commits before it
+   contain, on each line of parents.
+
+Commits before the first one with a `shall.toml` are ignored. Commits that are not sound are skipped
+when looking for the nearest sound ones, so a manipulation does not become the new reference.
+
+| Code | Kind | Finding |
+|---|---|---|
+| `history` | error | The current commit is not sound. The entries or requirements that are missing are named. |
+| `history-repaired` | notice | An earlier commit is not sound, but the current one is |
+| `history-incomplete` | notice | The history is cut off, for example in a shallow clone, and was only checked up to that point |
+
+This comparison only sees the history that is present. That the history itself was rewritten shows
+in every copy that knows the earlier state: `shall fetch` checks it, and a commit recorded by
+another project is no longer part of the history.
+
 ## 8. The `shall` command
 
 ### 8.1 General rules
@@ -402,8 +427,8 @@ optional for the others, where the default message is the command with its argum
 | `shall field remove <name>` | Remove or retire a custom field, see 3.4 |
 | `shall remote add <name> <url>` | Connect a partner at the newest commit of its default branch |
 | `shall remote remove <name>` | Disconnect a partner that no link needs |
-| `shall update <name> [<commit>]` | Move a partner to the given or the newest commit |
-| `shall recover [--discard] [--dry-run]` | Return to the last valid state |
+| `shall update <name> [<commit>] [--accept-rewritten]` | Move a partner to the given or the newest commit |
+| `shall recover [--history] [--discard] [--dry-run]` | Return to the last valid state |
 
 `shall init` changes nothing in an existing Shall repository. It fails inside the working tree of a
 Git repository that has commits but no `shall.toml`. An existing `.gitattributes` is extended.
@@ -439,7 +464,8 @@ from it in a new commit. `remote-missing` does not count as an error here, and c
 unknown `spec-version` are skipped. The output names the commits whose changes are taken back; they
 remain in the Git history. Uncommitted changes make the command fail, unless `--discard` allows it
 to throw them away. `--dry-run` only shows what would happen. In a valid repository there is nothing
-to commit.
+to commit. With `--history`, `shall recover` looks for the newest sound commit according to 7.1
+instead of the newest one without errors.
 
 ### 8.3 Reading
 
@@ -449,7 +475,7 @@ to commit.
 | `shall list [--filter <expr>] [--group <group>] [--labels <labels>]` | All matching requirements |
 | `shall show <id or anchor> --attachment <name>` | The unchanged bytes of one attachment |
 | `shall diff <anchor> <anchor>` | Differences between two versions |
-| `shall check` | All findings in the whole repository |
+| `shall check [--history]` | All findings in the whole repository, optionally compared with its history |
 | `shall outdated [--against <commit or branch>] <anchor>...` | Anchors that are no longer current |
 | `shall group`, `shall label`, `shall field` | The declarations |
 | `shall remote` | Partners, and whether a newer commit has been fetched |
@@ -501,10 +527,17 @@ the anchors from standard input, separated by whitespace.
 | `shall merge --abort` | Give up a pending merge |
 | `shall resolve <id> --take ours\|theirs [<field option>]... -m <message>` | Decide a conflict |
 | `shall clone <url> [<directory>]` | Copy a repository, including its partners |
-| `shall fetch` | Fetch news from the origin and from all partners, without changing the current state |
+| `shall fetch [--accept-rewritten]` | Fetch news from the origin and from all partners, without changing the current state |
 | `shall push` | Send the current branch to the origin. Never overwrites anything there. |
 
 News from the origin is taken over with `shall merge origin/<branch>`.
+
+**Rewritten history.** If the newest commit of a branch at the origin does not descend from the one
+fetched before, or the newest commit of a partner does not descend from the recorded one, its
+history was rewritten. `shall fetch` then keeps the earlier state of that branch or partner, takes
+over everything else, names the affected ones and fails. `--accept-rewritten` takes over the new
+state on purpose. `shall update` refuses a commit that is neither before nor after the recorded one
+in the history, unless the same option is given.
 
 **Merging requirements.** A requirement changed on one side only is taken over from that side. A
 requirement changed on both sides is always a conflict, even if the changes concern different
