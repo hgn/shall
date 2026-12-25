@@ -61,8 +61,8 @@ The `.toml` files are TOML 1.0. Unknown keys and unknown files below `requiremen
 Other files in the root directory, such as a README, are ignored.
 
 Git MUST NOT change the files when it stores them or checks them out. `.gitattributes` MUST
-therefore contain the line `* -text`, and no other line may set `text`, `eol`, `filter` or
-`working-tree-encoding` for the files of this format.
+therefore contain the line `* -text`, and no line that matches a possible path of this format may
+give `text`, `eol`, `filter`, `ident` or `working-tree-encoding` any other state than unset.
 
 ### 2.1 Configuration
 
@@ -336,7 +336,7 @@ Findings are either errors, which make the repository invalid, or notices.
 | `version-missing` | error | A version named in the log has no content |
 | `attachment-hash` | error | A file in `attachments/` does not match its name |
 | `attachment-missing` | error | The file of an attachment does not exist |
-| `index` | error | `shall.index` names a requirement that does not exist, lacks one, or names a different head |
+| `index` | error | `shall.index` names a requirement that does not exist, lacks one, names a different head, or is not in the form of 2.2 |
 | `gitattributes` | error | A rule for `.gitattributes` in section 2 is violated |
 | `log-hash` | error | The ID of a log entry does not match the entry |
 | `log-structure` | error | A rule of 5.1 is violated |
@@ -365,14 +365,18 @@ A commit is **sound** if
 2. for every requirement, its log contains all entry IDs that the nearest sound commits before it
    contain, on each line of parents.
 
-Commits before the first one with a `shall.toml` are ignored. Commits that are not sound are skipped
-when looking for the nearest sound ones, so a manipulation does not become the new reference.
+Commits are ignored if neither they nor any of their ancestors have a `shall.toml`. Replacement
+objects of Git (`git replace`) are ignored too. Commits that are not sound are skipped when looking
+for the nearest sound ones, so a manipulation does not become the new reference.
 
 | Code | Kind | Finding |
 |---|---|---|
 | `history` | error | The current commit is not sound. The entries or requirements that are missing are named. |
 | `history-repaired` | notice | An earlier commit is not sound, but the current one is |
 | `history-incomplete` | notice | The history is cut off, for example in a shallow clone, and was only checked up to that point |
+
+In a history that is cut off, the result is unreliable in both directions: a forgery may lie before
+the cut, and an error may already be repaired there.
 
 This comparison only sees the history that is present. That the history itself was rewritten shows
 in every copy that knows the earlier state: `shall fetch` checks it, and a commit recorded by
@@ -431,7 +435,8 @@ optional for the others, where the default message is the command with its argum
 | `shall recover [--history] [--discard] [--dry-run]` | Return to the last valid state |
 
 `shall init` changes nothing in an existing Shall repository. It fails inside the working tree of a
-Git repository that has commits but no `shall.toml`. An existing `.gitattributes` is extended.
+Git repository that has commits but no `shall.toml`. It also fails if `--object-format` contradicts
+the format of an existing repository. An existing `.gitattributes` is extended.
 
 New repositories use the Git object format `sha1` regardless of the Git configuration, because a
 repository can only be a submodule of a project with the same format, and hosting services support
@@ -460,12 +465,15 @@ other place, the command fails, so a binding attachment never becomes an illustr
 
 **Recovering.** An invalid repository rejects all other write commands. `shall recover` looks for
 the newest commit without errors, following first parents, and restores all files named in section 2
-from it in a new commit. `remote-missing` does not count as an error here, and commits with an
-unknown `spec-version` are skipped. The output names the commits whose changes are taken back; they
-remain in the Git history. Uncommitted changes make the command fail, unless `--discard` allows it
-to throw them away. `--dry-run` only shows what would happen. In a valid repository there is nothing
-to commit. With `--history`, `shall recover` looks for the newest sound commit according to 7.1
-instead of the newest one without errors.
+from it in a new commit. `remote-missing` does not count as an error here, and earlier commits with
+an unknown `spec-version` are skipped. If the current commit has an unknown one, the command fails,
+so that an old tool never takes back the work of a newer one. The output names the commits whose
+changes are taken back; they remain in the Git history. Uncommitted changes make the command fail,
+unless `--discard` allows it to throw them away. `--dry-run` only shows what would happen. In a
+valid repository there is nothing to commit. With `--history`, `shall recover` looks for the newest
+sound commit according to 7.1 instead of the newest one without errors. This also takes back
+legitimate changes made after a manipulation, which then have to be repeated. The command fails if
+the history is cut off, or if the result would still not be sound.
 
 ### 8.3 Reading
 
@@ -551,8 +559,8 @@ head of the merged branch second. The log keeps the entries of both sides.
 it lists the conflicts and stays pending. The `shall resolve` that decides the last conflict creates
 the merge commit. This is the only exception to the rule that every write command creates a commit.
 
-**Merging the index.** `shall merge` writes it anew from the merged requirements. A requirement that
-is listed on either side MUST be present in the result.
+**Merging the index.** `shall merge` writes it anew from the merged requirements, so it never causes
+a conflict. A requirement that is listed on either side MUST be present in the result.
 
 **Merging the configuration.** Declarations added or removed on one side are taken over. If both
 sides declare the same field or partner differently, the merge fails and has to be prepared on one
@@ -759,3 +767,4 @@ Every other type can be given with `--type`.
 - Signed log entries for environments that need proof of who made a change
 - Rules for moving a repository to a newer version of this specification
 - A machine-readable set of test cases
+- Repairing a merge made without `shall` that dropped the log of one side
