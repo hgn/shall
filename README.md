@@ -20,8 +20,8 @@ command line tool, which people and AI agents use alike.
    Whether a requirement is implemented or tested is therefore not recorded here, and neither is the
    address of a system that knows.
 3. **Deterministic.** The same repository state always gives the same result, without a model.
-4. **No silent rot.** When a requirement changes, everything that relied on the old version shows
-   up.
+4. **No silent rot.** When a requirement changes, `shall` names the requirements that build on it,
+   and other systems can ask whether what they rely on is still current.
 5. **Traceable.** Every change to a requirement, whether content, field or link, records who made
    it, which agent was involved, and why.
 6. **Built for agents, readable for people.** Output is small by default and always says what it
@@ -61,13 +61,13 @@ formal-language = "mtl"
 
 [[link]]
 type = "refines"
-target = "b210...:9e4f..."
+target = "b210..."
 
 [[log]]
 id = "e1..."
 prev = []
 version = "c41e..."
-link-add = ["refines b210...:9e4f..."]
+link-add = ["refines b210..."]
 date = 2026-12-25T18:00:00Z
 author = "Hagen <hagen@example.org>"
 message = "Initial version, 100 ms."
@@ -106,8 +106,8 @@ rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
 - The **ID** is a random UUID (version 4). It never changes.
 - The **version** is the SHA-256 hash of everything in `[content]`, and of nothing else. Identical
   content is the identical version. Restoring old content restores its old version.
-- The **anchor** `<uuid>:<version>` names exactly one state of one requirement. This is what links
-  and other systems use. The bare UUID means the current state.
+- The **anchor** `<uuid>:<version>` names exactly one state of one requirement. This is what other
+  systems use. The bare UUID means the current state, and this is what links use.
 
 The hash is computed from the values, not from the bytes of the file, so formatting and field order
 do not matter. IDs and hashes may be shortened for input and output, as in `3f9a:77e0`. If a short
@@ -214,8 +214,8 @@ everything below it.
 
 - A link is stored only where it starts. `shall` computes the opposite direction.
 - A requirement can refine several others, but relations never form a cycle.
-- A link always points to an anchor. Once the target has a newer version, the link is **unresolved**
-  until someone confirms or changes it. What follows from that is up to the project.
+- A link points to a requirement, never to a version of it. Whoever needs a fixed state takes a
+  snapshot of the whole repository.
 
 ### History
 
@@ -254,11 +254,47 @@ Requirements live in a **dedicated Git repository** with a fixed layout.
 - `shall.toml` holds the configuration, such as groups, labels and partners.
 - `shall.index` lists every requirement with its latest log entry. A requirement that was deleted,
   or a log that was cut off, is noticed immediately.
-- A commit names the state of all requirements together. No other label is needed.
+- `snapshots/` holds frozen states of all requirements, see below.
 - Every copy can be changed independently, and `shall sync` brings the copies together. Only if two
   copies changed the same requirement, someone has to decide, and the decision goes into the log.
 - A project that uses the requirements records the commit it relies on, in a small file or by
   including the repository as a Git submodule. It moves to a newer state only on purpose.
+
+### Snapshots
+
+A snapshot freezes everything at once: all requirements, their links, and the state of all partner
+repositories.
+
+```
+$ shall snapshot new --name release-1.0 --description "As delivered"
+2026-12-26-4f1c9a2e  release-1.0
+$ shall list --snapshot release-1.0
+$ shall show 37e4c5ad --snapshot release-1.0
+```
+
+It is a small directory with two files. `refs.txt` lists every requirement with its version and its
+latest log entry, `meta.toml` holds date, author, and optionally a name and a description:
+
+```
+snapshots/
+  2026-12-26-4f1c9a2e/
+    meta.toml
+    refs.txt
+```
+
+Since old content and logs are never removed, this list is enough to restore the complete state. A
+snapshot is never changed, and there can be any number of them.
+
+Comparing with a snapshot shows what has to be looked at, for example before the next release:
+
+```
+$ shall diff release-1.0
+changed   738f51c2  The sensor is accurate to 2 °C.
+affected  37e4c5ad  depends-on 738f51c2
+```
+
+`affected` are requirements that have not changed themselves, but refine a changed one or depend on
+it.
 
 ### Detecting changes from outside
 
@@ -268,7 +304,7 @@ depends only on what it is compared with:
 
 | Question | Compare with |
 |---|---|
-| Does everything match our fixed state? | the recorded commit |
+| Does everything match our fixed state? | a snapshot, or the recorded commit |
 | Has anything changed since? | the latest state, for example `main` |
 
 The system passes its anchors to `shall` and gets back those that need attention:
@@ -326,17 +362,18 @@ building blocks behind that are available as `shall plumbing` for programs and s
 |---|---|---|
 | Read | `shall show <id>` | Show a requirement, on request with `--log` or `--versions` |
 | | `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--all]` | Find requirements |
-| | `shall diff <anchor> <anchor>` | Compare two versions |
+| | `shall diff <anchor> <anchor>`, `shall diff <snapshot>` | Compare two versions, or everything with a snapshot |
 | | `shall check` | Check the repository |
 | | `shall outdated <anchor>...` | Show which of the given anchors are no longer current |
 | Write | `shall init` | Create a repository |
 | | `shall new --text <text>` | Create a requirement as `draft` |
 | | `shall modify <id> --<field> <value>...` | Change one or more fields, including the content |
-| | `shall link <id> <type> <id>` | Add a link, or confirm it for the current target version |
+| | `shall link <id> <type> <id>` | Add a link |
 | | `shall unlink <id> <type> <id>` | Remove a link |
 | | `shall attach <id> <file>`, `shall detach <id> <name>` | Add, replace or remove an attachment |
 | | `shall group`, `shall label` | List and declare groups and labels |
 | | `shall field` | List and declare custom fields |
+| | `shall snapshot` | List snapshots, or take one with `new` |
 | | `shall recover` | Return an invalid repository to its last valid state |
 | Exchange | `shall clone <url>` | Copy a repository |
 | | `shall sync` | Exchange changes with the others |
@@ -358,13 +395,12 @@ $ shall modify 7c2e --text "Below 6 °C room temperature the heating turns on." 
 7c2e:a1f0 -> 7c2e:d93b  active
 ```
 
-Later a cheaper sensor is chosen, and the link shows up until someone has looked at it:
+Later a cheaper sensor is chosen, and `shall` names the requirement that depends on it:
 
 ```
 $ shall modify e581 --text "The sensor is accurate to 2 °C." -m "Cheaper part"
 e581:44c7 -> e581:90be  draft
-notice: 7c2e  unresolved  depends-on e581:44c7, now e581:90be
-$ shall link 7c2e depends-on e581 -m "Checked, 6 °C still leaves enough room"
+notice: 7c2e  affected  depends-on e581
 ```
 
 ### Writing
@@ -446,7 +482,7 @@ ID             STATUS  GROUP     LABELS  MODIFIED           TEXT
 ```
 
 Long texts are shortened. Times are always in UTC. Requirements that are `rejected` or `retired` no
-longer apply, so they are only shown with `--all`.
+longer apply, so they are only shown with `--all`, which also lists the snapshots.
 
 `shall show` shows a single requirement. The log and old versions are only shown on request, and the
 output says that they exist.
@@ -473,7 +509,7 @@ $ shall show 7c2e --json
     "modified": "2026-12-26T12:05:46Z", "group": ["heating"], "labels": ["hlr"],
     "content": { "text": "Below 6 °C room temperature the heating turns on." },
     "attachment": [],
-    "links": [ { "type": "depends-on", "target": "e581...:90be...", "state": "current" } ],
+    "links": [ { "type": "depends-on", "target": "e581..." } ],
     "omitted": ["log", "versions"]
   }
 }
@@ -487,15 +523,15 @@ changed afterwards. There are two kinds of findings:
 
 - **Errors** make the repository invalid, for example a cycle or an unknown label. The command stops
   and changes nothing.
-- **Notices** need attention but are allowed, above all links that became unresolved. The command
-  succeeds and names them right away.
+- **Notices** need attention but are allowed, for example a link to a requirement that is `retired`.
+  The command succeeds and names them right away.
 
 `shall check` runs the same checks explicitly on the whole repository. It is not
 needed in daily work, but lets CI confirm that a state is valid.
 
 `shall check` verifies the format, required fields and allowed values, hashes and log chains, that
-the log matches the current state, and that links are current, have an existing target and form no
-cycles.
+the log matches the current state, that links have an existing target and form no cycles, and that
+snapshots are unchanged.
 
 **Changing the repository without `shall` is not supported.** That includes commits and merges with
 plain Git and merges in the web interface of a hosting service. `shall init` and `shall clone`

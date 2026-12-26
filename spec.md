@@ -14,6 +14,7 @@ RFC 8174 when they appear in capitals.
 - **Content**: the part of a requirement that states what is required.
 - **Version**: the hash of the content.
 - **Anchor**: `<uuid>:<version>`, one exact state of the content of one requirement.
+- **Snapshot**: the frozen state of all requirements at one point in time.
 - **State**: status, group, labels, rationale, attachments, custom fields, links and version taken
   together.
 
@@ -55,9 +56,14 @@ requirements/
       <version>.toml
     attachments/
       <hash>
+snapshots/
+  <date>-<hash>/
+    meta.toml
+    refs.txt
 ```
 
-The `.toml` files are TOML 1.0. Unknown keys and unknown files below `requirements/` are errors.
+The `.toml` files are TOML 1.0. Unknown keys and unknown files below `requirements/` and
+`snapshots/` are errors.
 Other files in the root directory, such as a README, are ignored.
 
 Git MUST NOT change the files when it stores them or checks them out. `.gitattributes` MUST
@@ -112,6 +118,42 @@ deleted, a line MUST NOT be removed.
 
 The index reveals a requirement that is missing, and a log whose latest entries were removed. It is
 updated by every command that changes a requirement.
+
+### 2.3 Snapshots
+
+A snapshot freezes the state of the whole repository: all requirements with their links, and the
+commits of all partners. There is no limit to the number of snapshots. Each one is a directory
+`snapshots/<date>-<hash>` with two files.
+
+`refs.txt` names every requirement with its version and the ID of the head of its log:
+
+```
+<uuid>:<version> <entry id>
+```
+
+There is one line per requirement, including those that are `rejected` or `retired`, with a single
+space between the two values, sorted by UUID. Every line ends with LF. The entry determines
+everything else, see 5.2, so a snapshot needs no copy of any requirement. The version is there for
+readers.
+
+`meta.toml` describes the snapshot:
+
+| Key | Type | Required |
+|---|---|---|
+| `id` | hash of the table without `id` | yes |
+| `name` | string that matches `[a-z0-9]+([.-][a-z0-9]+)*` | no |
+| `description` | string, not empty | no |
+| `date` | date and time in UTC, whole seconds | yes |
+| `author` | string, `Name <email>` | yes |
+| `agent` | string, not empty | only if an agent was involved |
+| `refs` | SHA-256 of the bytes of `refs.txt` | yes |
+| `remote` | the `remote` tables of `shall.toml`, in the same order | only if there are partners |
+
+For the hash, `date` is a string as in section 5. The name of the directory consists of the day of
+`date` and the first 8 characters of `id`, for example `2027-01-16-4f1c9a2e`.
+
+A snapshot MUST NOT be changed or removed. The declarations in `shall.toml` are not part of it. A
+state from a snapshot may therefore contain a group or label that is no longer declared.
 
 ## 3. Requirement
 
@@ -234,7 +276,7 @@ removed.
 ```toml
 [[link]]
 type = "refines"
-target = "<uuid>:<version>"
+target = "<uuid>"
 ```
 
 | Type | Meaning |
@@ -243,16 +285,15 @@ target = "<uuid>:<version>"
 | `depends-on` | Only makes sense as long as the target holds |
 | `replaces` | Takes the place of the target |
 
-- `target` is a complete anchor. The requirement is looked up in the repository itself first, then
+- `target` is a complete UUID. The requirement is looked up in the repository itself first, then
   in its partners.
-- The target requirement MUST exist, and the version MUST appear in its log.
-- A requirement MUST NOT have two links with the same type and the same target requirement.
+- The target MUST exist.
+- A requirement MUST NOT have two links with the same type and the same target.
 - All links of all types together MUST NOT form a cycle between requirements.
 - Links are stored only at their origin. The opposite direction is computed.
 
-A link is **current** if its version is the current version of the target, and **unresolved**
-otherwise. An unresolved link is not an error. It becomes current when it is confirmed, which
-replaces the version in `target`.
+A link connects two requirements, not two versions. It always means the current state of its target.
+Whoever needs a fixed state uses a snapshot, see 2.3.
 
 ## 5. Log
 
@@ -269,8 +310,8 @@ be changed or removed. The only exception is `shall recover`, which returns to a
 | `author` | string, `Name <email>` | yes |
 | `agent` | string, not empty | only if an agent was involved |
 | `message` | string, not empty | yes |
-| `link-add` | list of strings, `<type> <anchor>`, sorted | only if not empty |
-| `link-remove` | list of strings, `<type> <anchor>`, sorted | only if not empty |
+| `link-add` | list of strings, `<type> <uuid>`, sorted | only if not empty |
+| `link-remove` | list of strings, `<type> <uuid>`, sorted | only if not empty |
 | `set` | table with the new values of changed fields outside `content` | only if not empty |
 
 Together with the index, the log reveals accidental changes. Whoever recomputes all hashes and
@@ -281,9 +322,8 @@ define.
 `date` is the author date of the commit. For the hash, it is a string of the form
 `2026-12-25T18:00:00Z`.
 
-The first entry sets all fields of the new requirement. Confirming a link puts the old anchor into
-`link-remove` and the new one into `link-add`. A change of the attachments outside `content` puts
-the complete new list into `set`, as `attachment`.
+The first entry sets all fields of the new requirement. A change of the attachments outside
+`content` puts the complete new list into `set`, as `attachment`.
 
 ### 5.1 Structure
 
@@ -343,11 +383,13 @@ Findings are either errors, which make the repository invalid, or notices.
 | `log-hash` | error | The ID of a log entry does not match the entry |
 | `log-structure` | error | A rule of 5.1 is violated |
 | `log-replay` | error | The log does not lead to the current state |
-| `link-target` | error | The target or its version does not exist |
-| `link-duplicate` | error | Two links with the same type and target requirement |
+| `link-target` | error | The target does not exist |
+| `link-duplicate` | error | Two links with the same type and target |
 | `link-cycle` | error | Links form a cycle |
 | `remote-missing` | error | A partner has not been fetched at the recorded commit |
-| `unresolved` | notice | The target of a link has a newer version |
+| `snapshot-hash` | error | The ID, the directory name or `refs` of a snapshot does not match |
+| `snapshot-ref` | error | A snapshot names a requirement or log entry that does not exist, or a version that does not belong to the entry |
+| `snapshot-name` | notice | Several snapshots have the same name |
 | `inactive-target` | notice | A `draft` or `active` requirement refines or depends on a `rejected` or `retired` one |
 | `diverging` | notice | Partners bring different current versions of the same requirement |
 | `remote-rewritten` | notice | The history of a partner was rewritten, reported by `shall sync` |
@@ -365,9 +407,10 @@ It is a separate option because it has to read the whole history.
 
 A commit is **sound** if
 
-1. it has none of the errors above, not counting `remote-missing`, and
+1. it has none of the errors above, not counting `remote-missing`,
 2. for every requirement, its log contains all entry IDs that the nearest sound commits before it
-   contain, on each line of parents.
+   contain, on each line of parents, and
+3. it contains all snapshots that these commits contain.
 
 Commits are ignored if neither they nor any of their ancestors have a `shall.toml`. Replacement
 objects of Git (`git replace`) are ignored too. Commits that are not sound are skipped when looking
@@ -375,7 +418,7 @@ for the nearest sound ones, so a manipulation does not become the new reference.
 
 | Code | Kind | Finding |
 |---|---|---|
-| `history` | error | The current commit is not sound. The entries or requirements that are missing are named. |
+| `history` | error | The current commit is not sound. The entries, requirements or snapshots that are missing are named. |
 | `history-repaired` | notice | An earlier commit is not sound, but the current one is |
 | `history-incomplete` | notice | The history is cut off, for example in a shallow clone, and was only checked up to that point |
 
@@ -393,6 +436,9 @@ another project is no longer part of the history.
 - **Short forms.** UUIDs, versions and commits may be shortened to a prefix of at least four
   characters. If a prefix matches more than one candidate, the command fails and lists them.
 - **Bare ID.** Where an anchor is allowed, a bare ID means the current version.
+- **Snapshots.** `<snapshot>` stands for the name of a snapshot, its directory name, or its ID,
+  which may be shortened. A complete name takes precedence. If several snapshots have the same
+  name, the command fails and lists them.
 - **Field options.** Every field is set with an option of the same name: `--text`, `--formal`,
   `--formal-language`, `--status`, `--group`, `--labels`, `--rationale` and `--x-...`. Whether a
   field belongs into `content` follows from its definition. `--group` takes the form `gui:left`,
@@ -412,7 +458,8 @@ Every write command
 2. checks the whole repository before and after the change and fails if there is an error other
    than `remote-missing`,
 3. creates exactly one commit whose message starts with the value of `-m`,
-4. reports the notices about links that start or end at a changed requirement, and the reminder of
+4. reports the notices about links that start or end at a changed requirement, names the affected
+   requirements, and the reminder of
    8.5.
 
 Write commands on the same repository run one after another. A second one waits until the first has
@@ -430,7 +477,7 @@ optional for the others, where the default message is the command with its argum
 | `shall init [<directory>] [--object-format sha1\|sha256]` | Create a repository with an empty configuration |
 | `shall new --text <text> [<field option>]... -m <message>` | Create a requirement, print its anchor |
 | `shall modify <id> <field option>... -m <message>` | Change one or more fields |
-| `shall link <id> <type> <id> -m <message>` | Add a link to the current version, or confirm it |
+| `shall link <id> <type> <id> -m <message>` | Add a link |
 | `shall unlink <id> <type> <id> -m <message>` | Remove a link |
 | `shall attach <id> <file> --description <text> [--content] [--name <name>] [--type <type>] -m <message>` | Attach a file, or replace the attachment with the same name |
 | `shall detach <id> <name> -m <message>` | Remove an attachment |
@@ -441,6 +488,7 @@ optional for the others, where the default message is the command with its argum
 | `shall remote add <name> <url>` | Connect a partner at the newest commit of its default branch |
 | `shall remote remove <name>` | Disconnect a partner. Fails if a link needs it, or if that cannot be determined because a partner is missing. |
 | `shall remote update <name> [<commit>] [--accept-rewritten]` | Move a partner to the given or the newest commit |
+| `shall snapshot new [--name <name>] [--description <text>]` | Freeze the current state |
 | `shall recover [--history] [--discard] [--dry-run]` | Return to the last valid state |
 
 `shall init` changes nothing in an existing Shall repository. It fails inside the working tree of a
@@ -452,11 +500,20 @@ repository can only be a submodule of a project with the same format, and hostin
 it everywhere. The hashes of this specification are always SHA-256.
 
 If `modify`, `link`, `unlink`, `attach` or `detach` is given an anchor as its first argument, it
-fails unless that version is the current one. An anchor as the target MUST be the current version
-for `link` and the linked version for `unlink`.
+fails unless that version is the current one. The target of a link is always given as an ID, never
+as an anchor.
 
-Setting a field to the value it has, or to its default if the requirement lacks it, is no change.
-Removing a link or an attachment that does not exist is an error.
+**Affected requirements.** If a command changes the content of a requirement, or its status to
+`rejected` or `retired`, it reports every requirement that refines it or depends on it with the
+notice `affected`, unless the same command changed the content of that requirement too. This notice
+is not a finding of section 7 and appears only once. `shall diff` finds the same requirements later.
+
+Setting a field to the value it has, or to its default if the requirement lacks it, is no change,
+and neither is adding a link that exists. Removing a link or an attachment that does not exist is an
+error.
+
+**Snapshots.** `shall snapshot new` prints the ID and the name of the new snapshot. It fails if the
+name is already used. Taking a snapshot of an unchanged state is allowed.
 
 **Attaching.** `--content` makes the attachment binding. Without `--name`, the name is the file name
 in lowercase, without its extension, with every run of characters not allowed replaced by one hyphen
@@ -482,11 +539,14 @@ the history is cut off, or if the result would still not be sound.
 | Command | Result |
 |---|---|
 | `shall show <id or anchor> [--full] [--log] [--versions]` | One requirement with its links in both directions |
-| `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--all] [--full]` | All matching requirements |
+| `shall show <id> --snapshot <snapshot> [--full]` | The same at the time of a snapshot |
+| `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>] [--all] [--full]` | All matching requirements, optionally at the time of a snapshot |
 | `shall show <id or anchor> --attachment <name>` | The unchanged bytes of one attachment |
 | `shall diff <anchor> <anchor>` | Differences between two versions |
+| `shall diff <snapshot> [<snapshot>]` | Differences between two snapshots, or between a snapshot and the current state |
+| `shall snapshot` | All snapshots, the newest first |
 | `shall check [--history]` | All findings in the whole repository, optionally compared with its history |
-| `shall outdated [--against <commit or branch>] <anchor>...` | Anchors that are no longer current |
+| `shall outdated [--against <snapshot, commit or branch>] <anchor>...` | Anchors that are no longer current |
 | `shall group`, `shall label`, `shall field` | The declarations |
 | `shall remote` | Partners, and whether a newer commit has been fetched |
 
@@ -504,6 +564,8 @@ the history is cut off, or if the result would still not be sound.
 - `list` sorts by group, with each group before its subgroups and requirements without a group last,
   and then by ID. It leaves out requirements that are `rejected` or `retired`, unless `--all` is
   given. With `--json`, it says how many of them match.
+- `list --all` also lists all snapshots, in a second table after the requirements, unless
+  `--snapshot`, `--filter`, `--group` or `--labels` is given.
 - The text output of `list` is a table with a heading and the columns ID with version, status,
   group, labels, last change and text. The text is shortened to the width of the terminal. If the
   output is not a terminal, the width is 100 characters. At least 10 characters of text are shown,
@@ -535,13 +597,31 @@ and macros. It is evaluated for each requirement and MUST yield a boolean.
 |---|---|
 | `req.status == "active" && "hlr" in req.labels` | Active high-level requirements |
 | `"llr" in req.labels && !req.links.exists(l, l.type == "refines")` | Low-level requirements without a parent |
-| `req.links.exists(l, l.state == "unresolved")` | Requirements with a link that has to be looked at |
+| `"hlr" in req.labels && !req.backlinks.exists(l, l.type == "refines")` | High-level requirements that nothing refines |
 | `req.modified >= "2026-12-01"` | Changes since the beginning of December 2026 |
 | `req.content.formal == ""` | Requirements without a formal statement |
 
+**States from a snapshot.** With `--snapshot`, a requirement has the state after the log entry that
+the snapshot names. This applies to all fields, links in both directions, the content and
+`modified`. Links to partners are looked up at the commits the snapshot names. If such a commit is
+not there, this is reported as `remote-missing`, and the command still succeeds. A requirement that
+did not exist yet is an error for `show`.
+
+**Comparing snapshots.** `shall diff` compares the first state with the second one and reports:
+
+| Result | Requirements |
+|---|---|
+| `new` | Only in the second state |
+| `missing` | Only in the first state |
+| `changed` | In both states, with a different content, different fields or different links |
+| `affected` | In both states with the same content, but in the second one it refines or depends on a requirement whose content differs, or that became `rejected` or `retired` |
+
+A requirement can be both `changed` and `affected`. Partners are included when looking for the cause
+of `affected`, but their own differences are not listed.
+
 ### 8.4 Outdated anchors
 
-`shall outdated` compares each anchor with the given commit or branch, by default with the
+`shall outdated` compares each anchor with the given snapshot, commit or branch, by default with the
 commit that is checked out, and reports:
 
 | Result | Condition |
@@ -641,6 +721,9 @@ the current branch is not noticed here, only by `shall check --history`.
 **Other files.** Files not named in section 2 are merged by Git. If that yields a conflict,
 `shall sync` fails and names them.
 
+**Merging snapshots.** The snapshots of both sides are kept. If both sides used the same name, this
+is reported as `snapshot-name`.
+
 **Merging the index.** It is written anew from the merged requirements, so it never causes a
 conflict. A requirement that is listed on either side MUST be present in the result.
 
@@ -687,8 +770,7 @@ in daily work. `shall --help` SHOULD mention `shall plumbing` in a single line, 
 with `'` or `"`. Inside double quotes, a backslash escapes `"` and `\`. A quoted word may span
 several lines. Empty lines and lines that start with `#` are ignored. Every operation sees the
 effects of the preceding ones. All operations together make one commit and at most one log entry per
-requirement. They can only refer to IDs that existed before the call. A link to a version that a
-later operation of the same call replaces is an error.
+requirement. They can only refer to IDs that existed before the call.
 
 ### 8.7 Output
 
@@ -714,8 +796,11 @@ object contains the keys for the command and, if there are any, `notices`:
 | `new`, `modify`, `link`, `unlink`, `attach`, `detach`, `plumbing apply` | `commit`, `changed`: list of `id`, `from`, `to`, `status` |
 | `show` | `requirement`, `current`: whether the version shown is the current one |
 | `show --attachment` | `attachment` with its keys and `data` in Base64 |
-| `list` | `requirements`, `ended`: number of matching requirements left out because they are `rejected` or `retired` |
-| `diff` | `from`, `to`: each an `anchor` and the `content` |
+| `list` | `requirements`, `ended`: number of matching requirements left out because they are `rejected` or `retired`, `snapshots`: only if they are listed |
+| `diff` of anchors | `from`, `to`: each an `anchor` and the `content` |
+| `diff` of snapshots | `from`, `to`: ID of the snapshot, `to` is `null` for the current state, `new` and `missing`: lists of IDs, `changed`: list of `id`, `from`, `to` (versions) and `fields`, `affected`: list of `id` and `links` |
+| `snapshot` | `snapshots` |
+| `snapshot new` | `commit`, `snapshot` |
 | `check` | `errors` |
 | `recover` | `discarded`: list of files, `commit`, `restored`: the commit returned to, `taken-back`: list of commits |
 | `outdated` | `compared-with`: commit, `current`: number of current anchors, `outdated`: list |
@@ -731,7 +816,10 @@ requirement objects as with `--full`, without `backlinks`. It is empty if there 
 writing forms of `group`, `label`, `field` and `remote` add `commit`. An entry in `remotes`
 additionally contains `newest`, the newest commit fetched. An entry in `outdated` contains `anchor`,
 `results`, and, if known, `current` (anchor), `status` and `messages`. An `unknown` anchor is
-returned as it was given.
+returned as it was given. In `changed`, `fields` lists the names of everything outside `content`
+that differs, including `links`. In `affected`, `links` lists the links that lead to the cause. A
+snapshot contains the keys of `meta.toml` except `refs`, with `remotes` instead of `remote`, and
+`requirements`, the number of requirements it names.
 
 A **requirement** object is short by default, since every key costs an agent part of its context.
 The option `--full` of `show` and `list` adds the rest:
@@ -743,10 +831,10 @@ The option `--full` of `show` and `list` adds the rest:
 | `group`, `labels` | always | always | Empty lists if there are none |
 | `content` | always | always | Complete, including custom fields and binding attachments |
 | `attachment` | always | `--full` | Attachments outside `content` |
-| `links` | always | `--full` | List of `type`, `target` and `state` (`current` or `unresolved`) |
+| `links` | always | `--full` | List of `type` and `target` (ID) |
 | `rationale` | `--full` | `--full` | |
 | custom fields outside `content` | `--full` | `--full` | All declared ones |
-| `backlinks` | `--full` | `--full` | List of `type`, `source` (ID) and `state` |
+| `backlinks` | `--full` | `--full` | List of `type` and `source` (ID) |
 | `log` | `--log` | never | |
 | `versions` | `--versions` | never | Maps each version to its content |
 | `omitted` | always | always | Names of the keys that were left out |
@@ -835,17 +923,17 @@ formal-language = "mtl"
 
 [[link]]
 type = "refines"
-target = "b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218:8e89f64d6a4f8dd2dc5b38f334ee2413b6e3ce2f8a1e75f3fc0983a5bbea9b95"
+target = "b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218"
 
 [[log]]
-id = "c429f0d0d3eab644271a58e644bb36bd4a2b0b75e9b970c58e92d46f2d4883a5"
+id = "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2"
 prev = []
 version = "70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"
 date = 2026-12-25T18:00:00Z
 author = "Hagen <hagen@example.org>"
 message = "Initial version, 100 ms."
 link-add = [
-    "refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218:8e89f64d6a4f8dd2dc5b38f334ee2413b6e3ce2f8a1e75f3fc0983a5bbea9b95",
+    "refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218",
 ]
 
 [log.set]
@@ -856,9 +944,9 @@ rationale = ""
 x-team = "network"
 
 [[log]]
-id = "c1bd5cf54a0aac371c300fd2e0424251060f747d88cdb8d86ccda3407b9aaccb"
+id = "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae"
 prev = [
-    "c429f0d0d3eab644271a58e644bb36bd4a2b0b75e9b970c58e92d46f2d4883a5",
+    "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2",
 ]
 version = "0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9"
 date = 2027-01-14T10:30:00Z
@@ -867,9 +955,9 @@ agent = "claude-code"
 message = "User tests: input feels sluggish above 60 ms."
 
 [[log]]
-id = "653bf9d7e3e6b426b84e9d30a75bd9b2c7cb4d9cd6d96719d12b58c93e53bfd2"
+id = "f2ddd6e9af311dcab8ab97ce392ba72ca35bb370cf3188b8b359a2e0b72d24f0"
 prev = [
-    "c1bd5cf54a0aac371c300fd2e0424251060f747d88cdb8d86ccda3407b9aaccb",
+    "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae",
 ]
 version = "0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9"
 date = 2027-01-15T19:00:00Z
@@ -892,7 +980,31 @@ text = "The service responds within 100 ms."
 The ID of the first log entry is the hash of this canonical JSON, which is a single line:
 
 ```json
-{"author":"Hagen <hagen@example.org>","date":"2026-12-25T18:00:00Z","link-add":["refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218:8e89f64d6a4f8dd2dc5b38f334ee2413b6e3ce2f8a1e75f3fc0983a5bbea9b95"],"message":"Initial version, 100 ms.","prev":[],"set":{"group":["gui","left"],"labels":["llr"],"rationale":"","status":"draft","x-team":"network"},"version":"70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"}
+{"author":"Hagen <hagen@example.org>","date":"2026-12-25T18:00:00Z","link-add":["refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218"],"message":"Initial version, 100 ms.","prev":[],"set":{"group":["gui","left"],"labels":["llr"],"rationale":"","status":"draft","x-team":"network"},"version":"70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"}
+```
+
+A snapshot of a repository that contains only the requirement `3f9a...`, with the link left out of
+consideration, consists of the file `snapshots/2027-01-16-27b06283/refs.txt`:
+
+```
+3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864:0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9 f2ddd6e9af311dcab8ab97ce392ba72ca35bb370cf3188b8b359a2e0b72d24f0
+```
+
+and the file `meta.toml` in the same directory:
+
+```toml
+id = "27b062835fb24defd9d42e98f0c880625c7b32fbfea3bd2509db056b27e50a86"
+name = "release-1.0"
+description = "As delivered."
+date = 2027-01-16T08:00:00Z
+author = "Hagen <hagen@example.org>"
+refs = "14f23825523c10d73c30f11ea6ed521546c7f2ea50aa5bda80551fe71631d7e2"
+```
+
+Its ID is the hash of this canonical JSON:
+
+```json
+{"author":"Hagen <hagen@example.org>","date":"2027-01-16T08:00:00Z","description":"As delivered.","name":"release-1.0","refs":"14f23825523c10d73c30f11ea6ed521546c7f2ea50aa5bda80551fe71631d7e2"}
 ```
 
 ## Appendix B: Media types by extension
