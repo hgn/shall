@@ -529,9 +529,8 @@ the anchors from standard input, separated by whitespace.
 | Command | Effect |
 |---|---|
 | `shall clone <url> [<directory>]` | Copy a repository, including its partners |
-| `shall sync [<url>]` | Exchange changes with the origin |
-| `shall sync [--mine <ids>] [--theirs <ids>] [<field option>]... -m <message>` | The same, and decide conflicts |
-| `shall sync --edit <ids> [--mine <ids>] [--theirs <ids>] [-m <message>]` | The same, and combine both sides in an editor |
+| `shall sync [<url>]` | Exchange changes with the origin, ask about conflicts in a terminal |
+| `shall sync [--mine <ids>] [--theirs <ids>] [<field option>]... -m <message>` | The same, with conflicts decided by options |
 
 The **origin** is the repository that all copies exchange their changes with. `shall clone` sets it.
 In a repository made with `shall init`, the first `shall sync <url>` does. Another address given
@@ -546,42 +545,47 @@ fails.
 4. sends the current branch to the origin, and creates it there if necessary.
 
 If only one side has changes, no merge commit is created. Otherwise its message starts with the
-value of `-m`, which is only required to decide conflicts, or with `sync`. If the two sides have no
-commit in common, `shall sync` fails. If the origin has changed again before step 4, `shall sync`
-starts over. It never overwrites anything at the origin and never moves the recorded commit of a
-partner. If it fails or finds a conflict, the current branch stays as it was, and only what was
-fetched is kept. If only step 4 fails, the merge is kept as well, and the next `shall sync` sends
-it.
+value of `-m`, which is only required to decide conflicts with options. Without `-m`, it starts with
+the messages of the decisions, or with `sync` if there were none. If the two sides have no commit in
+common, `shall sync` fails. If the origin has changed again before step 4, `shall sync` starts over.
+It never overwrites anything at the origin and never moves the recorded commit of a partner. If it
+fails or a conflict stays undecided, the current branch stays as it was, and only what was fetched
+is kept. If only step 4 fails, the merge is kept as well, and the next `shall sync` sends it.
 
 **Merging requirements.** A requirement changed on one side only is taken over from that side. A
 requirement changed on both sides is always a conflict, even if the changes concern different
 fields.
 
-**Conflicts.** `shall sync` lists all conflicts with the fields in which the two sides differ, and
-the command that decides them. There is no pending state: every other command keeps working, and the
-conflicts are reported again by the next `shall sync`. `--mine` selects the state of the current
-branch, `--theirs` the state at the origin. `--edit` combines both. All three take a list of IDs
-separated by commas. All conflicts have to be decided in one call. Naming a requirement twice or one
-without a conflict is an error.
+**Conflicts.** A conflict is shown with the fields in which the two sides differ. All conflicts have
+to be decided in one call, and nothing is recorded or sent before that. There is no pending state:
+if a call ends without all decisions, every other command keeps working, and the next `shall sync`
+reports the conflicts again.
 
-If there is exactly one conflict, field options can be added to `--mine` or `--theirs`. They change
-the selected state before it is recorded, so a combination does not need a second step.
+**Deciding in a terminal.** `shall sync` asks about one conflict after the other. The answers are to
+take the own side, to take the other side, to combine both in an editor, or to quit, which changes
+nothing. For each decision it also asks for the message, unless `-m` is given. It only asks if
+standard input and output are a terminal, `--json` is not given and `SHALL_AGENT` is not set.
+Otherwise it lists all conflicts and the command that decides them, and ends.
 
-**Combining in an editor.** `--edit` opens the editor that Git would use for a commit message, with
-a temporary file outside the repository. For each requirement named, the file contains every field
-in which the two sides differ, with both values between the conflict markers of Git, and a place for
-the message, which `-m` fills in advance. Links and attachments appear as one line each and can only
-be kept or removed. The files of the repository never contain markers. The form of the temporary
-file is not specified.
+**Deciding with options.** `--mine` selects the state of the current branch, `--theirs` the state at
+the origin. Both take a list of IDs separated by commas. Naming a requirement twice or one without a
+conflict is an error. If there is exactly one conflict, field options can be added. They change the
+selected state before it is recorded, so a combination does not need a second step. Conflicts that
+are not named are asked about or listed as described above.
 
-After the editor has ended, `shall` reads the result and records it like any other decision. The
-call fails and changes nothing if a marker is left, a value is not valid, the message is empty, the
-editor reports an error, or there is no terminal. Other write commands do not have to wait while the
-editor is open. If one of them changes a requirement named in the call, the decision does not count.
-If the call fails after the editor was open, the temporary file is kept and its path is named.
+**Combining in an editor.** `shall` opens the editor that Git would use for a commit message, with a
+temporary file outside the repository. It contains every field in which the two sides differ, with
+both values between the conflict markers of Git. Links and attachments appear as one line each and
+can only be kept or removed. The files of the repository never contain markers. The form of the
+temporary file is not specified. If a marker is left, a value is not valid or the editor reports an
+error, `shall` says so and asks about the same conflict again. The edited text is not lost by that.
 
-A decision only counts for what was fetched before. If step 1 brings a further change to a
-requirement named in the call, the call ends with this conflict and decides nothing.
+Other write commands do not have to wait while `shall sync` waits for an answer. If one of them
+changes a requirement in conflict, the decisions do not count and the call fails. If a call ends
+without success after an editor was used, the temporary file is kept and its path is named.
+
+A decision given as an option only counts for what was fetched before. If step 1 brings a further
+change to a requirement named in the call, the call ends with this conflict and decides nothing.
 
 A decision is a log entry with two predecessors: the head of the current branch first, the head of
 the other side second. The log keeps the entries of both sides.
@@ -620,7 +624,7 @@ in daily work. `shall --help` SHOULD mention `shall plumbing` in a single line, 
 | `shall plumbing apply -m <message>` | Run several operations from standard input |
 | `shall plumbing branch` | List branches |
 | `shall plumbing branch <name> [--worktree <directory>]` | Switch to a branch and create it if necessary, optionally in its own worktree |
-| `shall plumbing merge <branch> [<decision>] [-m <message>]` | Merge a branch into the current one, with the rules and the options for decisions of 8.5 |
+| `shall plumbing merge <branch> [--mine <ids>] [--theirs <ids>] [<field option>]... [-m <message>]` | Merge a branch into the current one, with the rules of 8.5. Never asks. |
 | `shall plumbing fetch [--accept-rewritten]` | Step 1 of `shall sync`, for all branches |
 | `shall plumbing push` | Step 4 of `shall sync`. Fails if the origin has news. |
 

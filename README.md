@@ -403,23 +403,24 @@ received 3, sent 2
   ```
 
 - **Conflicts are rare and explicit.** They only occur if both sides changed the same requirement.
-  Nothing is mixed automatically, since the result would be a requirement that nobody has seen:
+  Nothing is mixed automatically, since the result would be a requirement that nobody has seen.
+  Instead, `shall sync` asks:
 
   ```
   $ shall sync
-  conflict: 7c2e
+  conflict 1 of 1: 7c2e
     mine    text  "Below 6 °C room temperature the heating turns on."
     theirs  text  "Below 7 °C room temperature the heating turns on."
-  nothing changed, decide with: shall sync --mine 7c2e -m <why>
-                            or: shall sync --theirs 7c2e -m <why>
-                            or: shall sync --edit 7c2e
-  $ shall sync --mine 7c2e -m "6 °C is enough according to the measurement"
+  [m]ine, [t]heirs, [e]dit, [q]uit? m
+  why? 6 °C is enough according to the measurement
   received 3, sent 3
   ```
 
-- **Both sides can be combined.** `--edit` opens an editor with the differing fields between
-  conflict markers, like a commit message in Git. `shall` reads the result and writes hashes and log
-  itself, so the files of the repository never contain markers. Agents pass the final text directly:
+- **Both sides can be combined.** `e` opens an editor with the differing fields between conflict
+  markers. `shall` reads the result and writes hashes and log itself, so the files of the repository
+  never contain markers.
+- **Agents are never asked.** They get the list of conflicts and call `shall sync` again with the
+  decision, if necessary with the final text:
 
   ```
   $ shall sync --mine 7c2e --text "Below 6.5 °C room temperature the heating turns on." \
