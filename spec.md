@@ -52,6 +52,7 @@ shall.index
 requirements/
   <uuid>/
     requirement.toml
+    log.toml
     versions/
       <version>.toml
     attachments/
@@ -60,6 +61,7 @@ snapshots/
   <date>-<hash>/
     meta.toml
     refs.txt
+    shall.toml
 ```
 
 The `.toml` files are TOML 1.0. Unknown keys and unknown files below `requirements/` and
@@ -122,8 +124,8 @@ updated by every command that changes a requirement.
 ### 2.3 Snapshots
 
 A snapshot freezes the state of the whole repository: all requirements with their links, and the
-commits of all partners. There is no limit to the number of snapshots. Each one is a directory
-`snapshots/<date>-<hash>` with two files.
+configuration with the commits of all partners. There is no limit to the number of snapshots. Each
+one is a directory `snapshots/<date>-<hash>` with three files.
 
 `refs.txt` names every requirement with its version and the ID of the head of its log:
 
@@ -136,6 +138,9 @@ space between the two values, sorted by UUID. Every line ends with LF. The entry
 everything else, see 5.2, so a snapshot needs no copy of any requirement. The version is there for
 readers.
 
+`shall.toml` is an unchanged copy of the configuration of the repository, so groups, labels, custom
+fields and partners are frozen as well.
+
 `meta.toml` describes the snapshot:
 
 | Key | Type | Required |
@@ -147,21 +152,20 @@ readers.
 | `author` | string, `Name <email>` | yes |
 | `agent` | string, not empty | only if an agent was involved |
 | `refs` | SHA-256 of the bytes of `refs.txt` | yes |
-| `remote` | the `remote` tables of `shall.toml`, in the same order | only if there are partners |
+| `config` | SHA-256 of the bytes of `shall.toml` in the snapshot | yes |
 
 `date` is the author date of the commit. For the hash, it is a string as in section 5. The name of
 the directory consists of the day of `date` and the first 8 characters of `id`, for example
 `2027-01-16-4f1c9a2e`.
 
-A snapshot MUST NOT be changed or removed. The declarations in `shall.toml` are not part of it. A
-state from a snapshot may therefore contain a group or label that is no longer declared.
+A snapshot MUST NOT be changed or removed.
 
 ## 3. Requirement
 
 The directory name is the ID, a random UUID (version 4) in lowercase with hyphens. An ID MUST NOT be
 changed or reused. A requirement MUST NOT be deleted.
 
-`requirement.toml` holds the current state and the log:
+`requirement.toml` holds the current state, and only that. The log is in `log.toml`, see section 5.
 
 | Key | Type | In the version | Required |
 |---|---|---|---|
@@ -174,7 +178,6 @@ changed or reused. A requirement MUST NOT be deleted.
 | `x-...` | see 3.4 | no | no |
 | `content` | table, see 3.1 | **yes** | yes |
 | `link` | list of tables, see section 4 | no | no |
-| `log` | list of tables, see section 5 | no | yes |
 
 ### 3.1 Content and version
 
@@ -299,6 +302,24 @@ Whoever needs a fixed state uses a snapshot, see 2.3.
 
 ## 5. Log
 
+The file `log.toml` of a requirement contains the log as a list of tables with the name `entry`, the
+oldest first, and nothing else:
+
+```toml
+[[entry]]
+id = "<entry id>"
+prev = ["<entry id>"]
+version = "<version>"
+date = 2027-01-15T19:00:00Z
+author = "Hagen <hagen@example.org>"
+message = "Reviewed against the user tests."
+
+[entry.set]
+status = "active"
+```
+
+`shall` only appends to this file. Merging copies adds the entries of the other side.
+
 Every change of the state adds exactly one entry per command and requirement, no matter how many
 things the command changes. A command that changes nothing adds no entry. Existing entries MUST NOT
 be changed or removed. The only exception is `shall recover`, which returns to an earlier state.
@@ -346,7 +367,7 @@ The state after an entry is defined as follows:
 Removing a link that does not exist, or adding one that does, is an error. A missing `attachment`
 list is equal to an empty one.
 
-The state after the head MUST equal the state in the file.
+The state after the head MUST equal the state in `requirement.toml`.
 
 In a merge entry, `set`, `link-add` and `link-remove` are therefore relative to the first
 predecessor. The second one only records where the other changes came from.
@@ -389,7 +410,7 @@ Findings are either errors, which make the repository invalid, or notices.
 | `link-duplicate` | error | Two links with the same type and target |
 | `link-cycle` | error | Links form a cycle |
 | `remote-missing` | error | A partner has not been fetched at the recorded commit |
-| `snapshot-hash` | error | The ID, the directory name or `refs` of a snapshot does not match |
+| `snapshot-hash` | error | The ID, the directory name, `refs` or `config` of a snapshot does not match |
 | `snapshot-ref` | error | A snapshot names a requirement or log entry that does not exist, or a version that does not belong to the entry |
 | `snapshot-name` | notice | Several snapshots have the same name |
 | `inactive-target` | notice | A `draft` or `active` requirement refines or depends on a `rejected` or `retired` one |
@@ -566,7 +587,8 @@ command fails if the history is cut off, or if the result would still not be sou
   not match its hash. For an old anchor, the attachments of the old content come first, then the
   current illustrations. If both have an attachment with the requested name, the one in `content` is
   returned.
-- `--group` and `--labels` with an undeclared name are an error, unless the snapshot given uses it.
+- `--group` and `--labels` with an undeclared name are an error. With `--snapshot`, the
+  configuration of the snapshot counts.
 - If a requirement that is output has errors, the command MUST report them. It still succeeds. For
   `outdated`, this applies to all requirements named by the anchors.
 - `list` sorts by group, with each group before its subgroups and requirements without a group last,
@@ -611,9 +633,10 @@ and macros. It is evaluated for each requirement and MUST yield a boolean.
 
 **States from a snapshot.** With `--snapshot`, a requirement has the state after the log entry that
 the snapshot names. This applies to all fields, links in both directions, the content and
-`modified`. Links to partners are looked up at the commits the snapshot names. If such a commit is
-not there, this is reported as `remote-missing`, and the command still succeeds. A requirement that
-did not exist yet is an error for `show`.
+`modified`. Groups, labels and custom fields with their defaults follow the configuration in the
+snapshot. Links to partners are looked up at the commits in the configuration of the snapshot. If
+such a commit is not there, this is reported as `remote-missing`, and the command still succeeds. A
+requirement that did not exist yet is an error for `show`.
 
 **Comparing snapshots.** `shall diff` compares the first state with the second one and reports:
 
@@ -829,8 +852,8 @@ additionally contains `newest`, the newest commit fetched. An entry in `outdated
 `results`, and, if known, `current` (anchor), `status` and `messages`. An `unknown` anchor is
 returned as it was given. In `changed`, `fields` lists the names of everything outside `content`
 that differs, including `links`. In `affected`, `links` lists the links that lead to the cause. A
-snapshot contains the keys of `meta.toml` except `refs`, with `remotes` instead of `remote`, and
-`requirements`, the number of requirements it names.
+snapshot contains the keys of `meta.toml` except `refs` and `config`, and `requirements`, the number
+of requirements it names.
 
 A **requirement** object is short by default, since every key costs an agent part of its context.
 The option `--full` of `show` and `list` adds the rest:
@@ -935,8 +958,12 @@ formal-language = "mtl"
 [[link]]
 type = "refines"
 target = "b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218"
+```
 
-[[log]]
+Its log, in the file `log.toml` in the same directory:
+
+```toml
+[[entry]]
 id = "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2"
 prev = []
 version = "70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"
@@ -947,14 +974,14 @@ link-add = [
     "refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218",
 ]
 
-[log.set]
+[entry.set]
 status = "draft"
 group = ["gui", "left"]
 labels = ["llr"]
 rationale = ""
 x-team = "network"
 
-[[log]]
+[[entry]]
 id = "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae"
 prev = [
     "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2",
@@ -965,7 +992,7 @@ author = "Hagen <hagen@example.org>"
 agent = "claude-code"
 message = "User tests: input feels sluggish above 60 ms."
 
-[[log]]
+[[entry]]
 id = "f2ddd6e9af311dcab8ab97ce392ba72ca35bb370cf3188b8b359a2e0b72d24f0"
 prev = [
     "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae",
@@ -975,7 +1002,7 @@ date = 2027-01-15T19:00:00Z
 author = "Hagen <hagen@example.org>"
 message = "Reviewed against the user tests."
 
-[log.set]
+[entry.set]
 status = "active"
 rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
 ```
@@ -995,27 +1022,41 @@ The ID of the first log entry is the hash of this canonical JSON, which is a sin
 ```
 
 A snapshot of a repository that contains only the requirement `3f9a...`, with the link left out of
-consideration, consists of the file `snapshots/2027-01-16-27b06283/refs.txt`:
+consideration, consists of the file `snapshots/2027-01-16-b5636bb2/refs.txt`:
 
 ```
 3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864:0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9 f2ddd6e9af311dcab8ab97ce392ba72ca35bb370cf3188b8b359a2e0b72d24f0
 ```
 
-and the file `meta.toml` in the same directory:
+the file `shall.toml` in the same directory, a copy of the configuration at that time:
 
 ```toml
-id = "27b062835fb24defd9d42e98f0c880625c7b32fbfea3bd2509db056b27e50a86"
+spec-version = "0.1"
+groups = [["gui"], ["gui", "left"]]
+labels = ["llr"]
+
+[field.x-team]
+type = "string"
+default = ""
+content = false
+```
+
+and the file `meta.toml`:
+
+```toml
+id = "b5636bb219d9aff4f7d674ebd04db9f38f9c5077151a637552641314a5c1434c"
 name = "release-1.0"
 description = "As delivered."
 date = 2027-01-16T08:00:00Z
 author = "Hagen <hagen@example.org>"
 refs = "14f23825523c10d73c30f11ea6ed521546c7f2ea50aa5bda80551fe71631d7e2"
+config = "5eb0eb30f038dd7232bf725ae51e2841657bbae34afce170404a7334ba48b727"
 ```
 
 Its ID is the hash of this canonical JSON:
 
 ```json
-{"author":"Hagen <hagen@example.org>","date":"2027-01-16T08:00:00Z","description":"As delivered.","name":"release-1.0","refs":"14f23825523c10d73c30f11ea6ed521546c7f2ea50aa5bda80551fe71631d7e2"}
+{"author":"Hagen <hagen@example.org>","config":"5eb0eb30f038dd7232bf725ae51e2841657bbae34afce170404a7334ba48b727","date":"2027-01-16T08:00:00Z","description":"As delivered.","name":"release-1.0","refs":"14f23825523c10d73c30f11ea6ed521546c7f2ea50aa5bda80551fe71631d7e2"}
 ```
 
 ## Appendix B: Media types by extension

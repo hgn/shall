@@ -36,21 +36,22 @@ requirements.
 
 ## A requirement
 
-Each requirement is a directory with one TOML file for the current state and one file for each
-superseded version:
+Each requirement is a directory. The current state, the log and each superseded version have their
+own files:
 
 ```
 requirements/
   3f9a.../
-    requirement.toml      current content, fields, links and log
+    requirement.toml      current content, fields and links
+    log.toml              every change, only ever extended
     versions/
       70c1....toml        superseded content, never changed
     attachments/
       5d1e...             attached files such as pictures, never changed
 ```
 
-Files always hold IDs and hashes in full, as in the following `requirement.toml`. All other examples
-shorten them.
+Files always hold IDs and hashes in full, as in the following `requirement.toml`. Most other
+examples shorten them.
 
 ```toml
 id = "3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864"
@@ -68,8 +69,12 @@ formal-language = "mtl"
 [[link]]
 type = "refines"
 target = "b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218"
+```
 
-[[log]]
+Next to it, `log.toml` holds the history: how the requirement got into this state.
+
+```toml
+[[entry]]
 id = "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2"
 prev = []
 version = "70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"
@@ -80,14 +85,14 @@ link-add = [
     "refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218",
 ]
 
-[log.set]
+[entry.set]
 status = "draft"
 group = ["gui", "left"]
 labels = ["llr"]
 rationale = ""
 x-team = "network"
 
-[[log]]
+[[entry]]
 id = "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae"
 prev = [
     "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2",
@@ -98,7 +103,7 @@ author = "Hagen <hagen@example.org>"
 agent = "claude-code"
 message = "User tests: input feels sluggish above 60 ms."
 
-[[log]]
+[[entry]]
 id = "f2ddd6e9af311dcab8ab97ce392ba72ca35bb370cf3188b8b359a2e0b72d24f0"
 prev = [
     "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae",
@@ -108,23 +113,19 @@ date = 2027-01-15T19:00:00Z
 author = "Hagen <hagen@example.org>"
 message = "Reviewed against the user tests."
 
-[log.set]
+[entry.set]
 status = "active"
 rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
 ```
 
-The file has two parts. Everything before the first `[[log]]` is the **current state**: what the
-requirement says and which fields and links it has now. Everything after it is the **log**, the
-history of how it got there:
-
-- **`[[log]]`** is one change, the oldest first. Each entry records when it was made, by whom and
+- **`[[entry]]`** is one change, the oldest first. Each entry records when it was made, by whom and
   why (`message`), and which version of the content was valid afterwards. The double brackets are
   TOML for "one more item of a list".
-- **`[log.set]`** belongs to the entry above it and holds the fields that this change set, with
+- **`[entry.set]`** belongs to the entry above it and holds the fields that this change set, with
   their new values. The last entry of the example sets the status to `active` and adds a
-  `rationale`. An entry without `[log.set]`, like the second one, only changed the content or links.
+  `rationale`. An entry without it, like the second one, only changed the content or links.
 
-Nobody writes the log by hand. `shall` adds an entry with every change.
+Nobody writes the log by hand. `shall` appends an entry with every change.
 
 ### Identity and version
 
@@ -287,8 +288,8 @@ Requirements live in a **dedicated Git repository** with a fixed layout.
 
 ### Snapshots
 
-A snapshot freezes everything at once: all requirements, their links, and the state of all partner
-repositories.
+A snapshot freezes everything at once: all requirements, their links, the groups, labels and custom
+fields, and the state of all partner repositories.
 
 ```
 $ shall snapshot new --name release-1.0 --description "As delivered"
@@ -297,14 +298,16 @@ $ shall list --snapshot release-1.0
 $ shall show 37e4c5ad --snapshot release-1.0
 ```
 
-It is a small directory with two files. `refs.txt` lists every requirement with its version and its
-latest log entry, `meta.toml` holds name, date, author, and optionally a description:
+It is a small directory with three files. `refs.txt` lists every requirement with its version and
+its latest log entry, `shall.toml` is a copy of the configuration, and `meta.toml` holds name, date,
+author, and optionally a description:
 
 ```
 snapshots/
   2026-12-26-4f1c9a2e/
     meta.toml
     refs.txt
+    shall.toml
 ```
 
 Since old content and logs are never removed, this list is enough to restore the complete state. A
