@@ -54,7 +54,7 @@ func validTarget(ctx context.Context, git gitx.Repo, commits []string) (int, err
 
 // soundTarget returns the position of the newest sound commit of 7.1.
 func soundTarget(ctx context.Context, git gitx.Repo, commits []string) (int, bool, error) {
-	h, err := walkHistory(ctx, git)
+	h, err := walkHistory(ctx, git, commits[0], nil)
 	if err != nil {
 		return 0, false, err
 	}

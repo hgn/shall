@@ -110,9 +110,8 @@ type fetched struct {
 	rewritten []string          // branches whose earlier state is kept
 }
 
-// fetchOrigin gets all branches of the origin. With accept, a rewritten history
-// is taken over.
-func (s *session) fetchOrigin(ctx context.Context, url string, accept bool) (*fetched, error) {
+// fetchOrigin gets all branches of the origin.
+func (s *session) fetchOrigin(ctx context.Context, url string) (*fetched, error) {
 	if err := s.git.Fetch(ctx, url, "+refs/heads/*:"+incomingRefs+"*"); err != nil {
 		return nil, failf("fetch from %s: %v", url, err)
 	}
@@ -124,13 +123,13 @@ func (s *session) fetchOrigin(ctx context.Context, url string, accept bool) (*fe
 }
 
 // track records the fetched branches.
-func (s *session) track(ctx context.Context, f *fetched, accept bool) error {
+func (s *session) track(ctx context.Context, f *fetched) error {
 	for _, branch := range slices.Sorted(maps.Keys(f.incoming)) {
 		old, err := tracked(ctx, s.git, branch)
 		if err != nil {
 			return err
 		}
-		if old != "" && !accept {
+		if old != "" {
 			ok, err := s.git.IsAncestor(ctx, old, f.incoming[branch])
 			if err != nil {
 				return err
@@ -148,8 +147,8 @@ func (s *session) track(ctx context.Context, f *fetched, accept bool) error {
 }
 
 func rewrittenError(branches []string) error {
-	return failf("the history of %s at the origin was rewritten, the earlier state is kept "+
-		"(shall plumbing fetch --accept-rewritten takes over the new one)",
+	return failf("the history of %s at the origin was rewritten, which is not supported, "+
+		"the earlier state is kept",
 		strings.Join(branches, ", "))
 }
 
@@ -282,9 +281,10 @@ func (s *session) commitMerge(ctx context.Context, p *plan, res *merge.Result, m
 	if err != nil {
 		return "", nil, err
 	}
-	if len(result.all) > 0 {
+	// A partner that is missing is reported, it does not prevent the exchange.
+	if len(result.errs) > 0 {
 		return "", nil, &failure{message: "the result of the merge would be invalid, " +
-			"nothing was changed", errors: result.all}
+			"nothing was changed", errors: result.errs}
 	}
 	commit, err := s.git.CommitTree(ctx, tree, message+"\n", s.m.identity.Env(), p.head, p.theirs)
 	return commit, result, err
@@ -336,4 +336,48 @@ func (s *session) remotesOf(ctx context.Context, commit string) ([]repo.Remote, 
 		return nil, err
 	}
 	return r.Config.Remotes, nil
+}
+
+const repairHint = "(run shall recover --history and then shall sync in a copy that has the " +
+	"manipulated state)"
+
+// verify refuses a commit that the history shows to be unsound. It returns what
+// is worth telling about one that passes.
+func (s *session) verify(ctx context.Context, what, commit string, common []string) (
+	[]repo.Finding, error,
+) {
+	errs, notices, err := incoming(ctx, s.git, commit, common)
+	if err != nil {
+		return nil, fmt.Errorf("compare with the history: %w", err)
+	}
+	if len(errs) > 0 {
+		return nil, &failure{message: what + " is not sound, nothing was taken over or sent " +
+			repairHint, errors: errs}
+	}
+	return notices, nil
+}
+
+// common returns the last commits that commit shares with the others.
+func (s *session) common(ctx context.Context, commit string, others ...string) ([]string, error) {
+	var out []string
+	for _, o := range others {
+		bases, err := s.git.MergeBases(ctx, commit, o)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, bases...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// missing returns the findings about partners that have not been fetched.
+func missing(st *state) []repo.Finding {
+	var out []repo.Finding
+	for _, f := range st.all {
+		if f.Code == "remote-missing" {
+			out = append(out, f)
+		}
+	}
+	return out
 }

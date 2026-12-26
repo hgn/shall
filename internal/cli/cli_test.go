@@ -82,6 +82,7 @@ func (s *sandbox) run(args ...string) (code int, stdout, stderr string) {
 		Dir: s.dir, Stdin: strings.NewReader(s.stdin), Stdout: &out, Stderr: &errOut,
 		Getenv: func(k string) string { return s.env[k] },
 	}, args)
+	validate(s.t, args, code, out.String())
 	return code, out.String(), errOut.String()
 }
 
@@ -468,7 +469,7 @@ func TestFieldDeclaredLater(t *testing.T) {
 	a, anchor := s.new("a")
 	s.ok("field", "add", "x-safety", "--type", "boolean", "--default", "false", "--content")
 	s.ok("field", "add", "x-rank", "--type", "integer", "--default", "-1")
-	got := s.json(ExitOK, "show", a).Requirement
+	got := s.json(ExitOK, "show", a, "--all").Requirement
 	if a+":"+got["version"].(string) != anchor || got["x-rank"] != -1.0 {
 		t.Errorf("declaring fields changed the requirement: %v", got)
 	}
@@ -519,10 +520,10 @@ func TestRetiredField(t *testing.T) {
 		"--default", "false")
 	s.fails("with the default", "field", "add", "x-team", "--type", "string", "--default", "none")
 	s.ok("field", "add", "x-team", "--type", "string", "--default", "")
-	if got := s.json(ExitOK, "show", a).Requirement["x-team"]; got != "net" {
+	if got := s.json(ExitOK, "show", a, "--all").Requirement["x-team"]; got != "net" {
 		t.Errorf("revived value %v", got)
 	}
-	if got := s.json(ExitOK, "show", b).Requirement["x-team"]; got != "" {
+	if got := s.json(ExitOK, "show", b, "--all").Requirement["x-team"]; got != "" {
 		t.Errorf("revived default %v", got)
 	}
 	s.ok("modify", b, "--x-team", "v", "-m", "m")

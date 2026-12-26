@@ -40,7 +40,13 @@ func Open(ctx context.Context, git gitx.Repo) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{dir: filepath.Join(common, "shall", "partners"), base: git.Dir,
+	// A relative address is relative to the repository, not to one of its
+	// worktrees.
+	base := git.Dir
+	if filepath.Base(common) == ".git" {
+		base = filepath.Dir(common)
+	}
+	return &Store{dir: filepath.Join(common, "shall", "partners"), base: base,
 		read: map[string]*repo.Repository{}}, nil
 }
 

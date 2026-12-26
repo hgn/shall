@@ -304,3 +304,18 @@ func (r Repo) ValidBranch(ctx context.Context, name string) bool {
 	_, err := r.run(ctx, "", "check-ref-format", "--branch", name)
 	return err == nil && !strings.HasPrefix(name, "-")
 }
+
+// RevList returns the commits that rev-list names for the arguments.
+func (r Repo) RevList(ctx context.Context, args ...string) ([]string, error) {
+	out, err := r.run(ctx, "", append([]string{"rev-list"}, args...)...)
+	return strings.Fields(string(out)), err
+}
+
+// MergeBases returns all best common ancestors of a and b.
+func (r Repo) MergeBases(ctx context.Context, a, b string) ([]string, error) {
+	out, err := r.run(ctx, "", "merge-base", "--all", a, b)
+	if exitCode(err) == 1 {
+		return nil, nil
+	}
+	return strings.Fields(string(out)), err
+}

@@ -14,11 +14,10 @@ import (
 	"shall/internal/repo"
 )
 
-func walkHistory(ctx context.Context, git gitx.Repo) (h *history.History, err error) {
-	head, err := git.Resolve(ctx, "HEAD")
-	if err != nil {
-		return nil, err
-	}
+// walkHistory judges the commits that lead to head, see history.Walk.
+func walkHistory(ctx context.Context, git gitx.Repo, head string, within func(string) bool) (
+	h *history.History, err error,
+) {
 	objects, err := git.Objects(ctx)
 	if err != nil {
 		return nil, err
@@ -38,7 +37,48 @@ func walkHistory(ctx context.Context, git gitx.Repo) (h *history.History, err er
 	if err != nil {
 		return nil, err
 	}
-	return history.Walk(objects, head, store.Resolver(ctx))
+	return history.Walk(objects, head, store.Resolver(ctx), within)
+}
+
+// incoming compares a commit with the history from the common commits on, as an
+// exchange has to. errs is set if it is not sound.
+func incoming(ctx context.Context, git gitx.Repo, commit string, common []string) (
+	errs, notices []repo.Finding, err error,
+) {
+	if len(common) > 0 {
+		list, err := git.RevList(ctx, append([]string{commit, "--not"}, common...)...)
+		if err != nil || len(list) == 0 {
+			return nil, nil, err
+		}
+		news := make(map[string]bool, len(list))
+		for _, id := range list {
+			news[id] = true
+		}
+		h, err := walkHistory(ctx, git, commit, func(id string) bool { return news[id] })
+		if err != nil {
+			return nil, nil, err
+		}
+		clean := true
+		for _, c := range h.Order {
+			if c.Boundary {
+				clean = clean && (c.Ignored || c.Valid)
+			} else {
+				clean = clean && (c.Ignored || c.Sound)
+			}
+		}
+		if clean {
+			return nil, nil, nil
+		}
+	}
+	// Something is wrong between here and there. Whether the commit is sound
+	// nevertheless, after a repair, only the whole history can tell: a common
+	// commit may be the manipulated one.
+	h, err := walkHistory(ctx, git, commit, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	errs, notices = historyFindings(h)
+	return errs, notices, nil
 }
 
 // listed names at most a handful of items, the rest only by number.

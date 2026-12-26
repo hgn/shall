@@ -21,7 +21,7 @@ const plumbingUsage = `usage: shall plumbing <command> [arguments] [--json]
   branch <name> [--worktree <directory>]
                                 switch to a branch, creating it if necessary
   merge <branch> [--mine <ids>] [--theirs <ids>] [<field option>]... [-m <message>]
-  fetch [--accept-rewritten]    the first step of shall sync, for all branches
+  fetch                         the first step of shall sync, for all branches
   push                          the last step of shall sync
 `
 
@@ -31,6 +31,13 @@ type batch struct {
 	order   []string
 	before  map[string]*repo.Requirement
 	created []*repo.Requirement
+	// overtaken lists the links whose target version a later operation replaced.
+	overtaken []linkFrom
+}
+
+type linkFrom struct {
+	source string
+	link   repo.Link
 }
 
 // put records a change without a log entry. Later operations see it in r, new
@@ -45,12 +52,56 @@ func (b *batch) put(r *repo.Repository, old, cur *repo.Requirement) {
 		b.order = append(b.order, cur.ID)
 	}
 	r.Requirements[cur.ID] = cur
+	if v := old.Version(); v != cur.Version() {
+		b.added(r, func(source string, l repo.Link) {
+			if l.Target == cur.ID && l.Version == v {
+				b.overtaken = append(b.overtaken, linkFrom{source, l})
+			}
+		})
+	}
+}
+
+// added calls f for every link that the batch added.
+func (b *batch) added(r *repo.Repository, f func(source string, l repo.Link)) {
+	var sources []*repo.Requirement
+	for _, id := range b.order {
+		sources = append(sources, r.Requirements[id])
+	}
+	for _, req := range append(sources, b.created...) {
+		var before []repo.Link
+		if old := b.before[req.ID]; old != nil {
+			before = old.Links
+		}
+		for _, l := range req.Links {
+			if !slices.Contains(before, l) {
+				f(req.ID, l)
+			}
+		}
+	}
+}
+
+// checkLinks refuses a link to a version that a later operation replaced.
+func (b *batch) checkLinks(r *repo.Repository) error {
+	var found error
+	b.added(r, func(source string, l repo.Link) {
+		if found == nil && slices.Contains(b.overtaken, linkFrom{source, l}) &&
+			r.Lookup(l.Target).Version() != l.Version {
+			found = &failure{message: "nothing was changed", errors: []repo.Finding{
+				repo.NewFinding("link-target", fmt.Sprintf("%s links %s to a version of %s "+
+					"that a later operation replaces", r.ShortID(source), l.Type,
+					r.ShortID(l.Target)), source)}}
+		}
+	})
+	return found
 }
 
 // flush writes the log entries for everything the batch changed.
 func (m *mutation) flush() error {
 	b := m.batch
 	m.batch = nil
+	if err := b.checkLinks(m.repo); err != nil {
+		return err
+	}
 	for _, id := range b.order {
 		if err := m.put(b.before[id], m.repo.Requirements[id]); err != nil {
 			return err
@@ -302,6 +353,16 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 	res.remind = true
 	res.json["conflicts"] = []any{}
 	res.json["commit"] = nil
+	common, err := s.common(ctx, head, theirs)
+	if err != nil {
+		return nil, err
+	}
+	var notices []repo.Finding
+	if p.other != nil {
+		if notices, err = s.verify(ctx, "the state of "+in.args[0], theirs, common); err != nil {
+			return nil, err
+		}
+	}
 	target, merged := head, p.mine
 	switch {
 	case p.base != nil:
@@ -336,6 +397,14 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 	case p.other != nil:
 		target, merged = theirs, p.other
 	}
+	if target != head && target != theirs {
+		found, err := s.verify(ctx, "the result", target, common)
+		if err != nil {
+			return nil, err
+		}
+		notices = append(notices, found...)
+	}
+	res.report(missing(merged))
 	if target == head {
 		res.printf("already up to date\n")
 		return res, nil
@@ -347,12 +416,12 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 		return nil, err
 	}
 	res.printf("merged %s\n", in.args[0])
-	addNotices(res, merged.side.Repo, linkNotices(p.mine, merged))
+	addNotices(res, merged.side.Repo, unique(append(notices, linkNotices(p.mine, merged)...)))
 	return res, nil
 }
 
 func runFetch(ctx context.Context, in *invocation) (*result, error) {
-	if err := in.wantArgs(0, 0, "plumbing fetch [--accept-rewritten]"); err != nil {
+	if err := in.wantArgs(0, 0, "plumbing fetch"); err != nil {
 		return nil, err
 	}
 	git, err := root(ctx, in.env)
@@ -375,12 +444,11 @@ func runFetch(ctx context.Context, in *invocation) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
-	accept := in.has("--accept-rewritten")
-	f, err := s.fetchOrigin(ctx, url, accept)
+	f, err := s.fetchOrigin(ctx, url)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.track(ctx, f, accept); err != nil {
+	if err := s.track(ctx, f); err != nil {
 		return nil, err
 	}
 	var remotes []repo.Remote

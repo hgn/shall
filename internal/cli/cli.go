@@ -42,9 +42,9 @@ type Env struct {
 const usage = `usage: shall <command> [arguments] [--json]
 
 read:
-  show <id or anchor> [--log] [--versions]
+  show <id or anchor> [--all] [--log] [--versions]
   show <id or anchor> --attachment <name>
-  list [--group <group>] [--labels <labels>]
+  list [--group <group>] [--labels <labels>] [--all]
   diff <anchor> <anchor>
   check [--history]
   outdated [--against <commit or branch>] <anchor>... | -
@@ -73,6 +73,7 @@ Building blocks for programs and special cases: shall plumbing --help
 field options: --text --formal --formal-language --status --group --labels --rationale
                --x-...
 A value of - is read from standard input.
+AI agents and programs use --json. Text output is for people and may change.
 Exit codes: 0 success, 1 findings or conflicts, 2 the command failed.
 `
 
@@ -126,11 +127,12 @@ func init() {
 			"-m", "--type", "--default", "--content"}},
 		"recover": {run: runRecover, flags: []string{
 			"-m", "--discard", "--dry-run", "--history"}},
-		"clone":    {run: runClone},
-		"sync":     {run: runSync, flags: []string{"-m", "--mine", "--theirs"}, fields: true},
-		"remote":   {run: runRemote, flags: []string{"-m", "--accept-rewritten"}},
-		"show":     {run: runShow, flags: []string{"--log", "--versions", "--attachment"}},
-		"list":     {run: runList, flags: []string{"--group", "--labels", "--filter"}},
+		"clone":  {run: runClone},
+		"sync":   {run: runSync, flags: []string{"-m", "--mine", "--theirs"}, fields: true},
+		"remote": {run: runRemote, flags: []string{"-m", "--accept-rewritten"}},
+		"show": {run: runShow, flags: []string{
+			"--all", "--log", "--versions", "--attachment"}},
+		"list":     {run: runList, flags: []string{"--group", "--labels", "--filter", "--all"}},
 		"diff":     {run: runDiff},
 		"check":    {run: runCheck, flags: []string{"--history"}},
 		"outdated": {run: runOutdated, flags: []string{"--against"}},
@@ -139,7 +141,7 @@ func init() {
 		"plumbing branch": {run: runBranch, flags: []string{"--worktree"}},
 		"plumbing merge": {run: runMerge, flags: []string{"-m", "--mine", "--theirs"},
 			fields: true},
-		"plumbing fetch": {run: runFetch, flags: []string{"--accept-rewritten"}},
+		"plumbing fetch": {run: runFetch},
 		"plumbing push":  {run: runPush},
 	}
 }
@@ -153,7 +155,7 @@ var options = map[string]bool{
 	"--attachment": true, "--filter": true, "--against": true, "--object-format": true,
 	"--mine": true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
 	"--content": false, "--discard": false, "--dry-run": false, "--history": false, "--log": false, "--versions": false,
-	"--json": false, "--help": false, "-h": false,
+	"--all": false, "--json": false, "--help": false, "-h": false,
 }
 
 var fieldOptions = []string{
@@ -377,6 +379,30 @@ func remind(ctx context.Context, env Env, res *result) {
 		parts = append(parts, plural(u.Unmerged, "change", "changes")+" not merged")
 	}
 	res.printf("%s, run: shall sync\n", strings.Join(parts, ", "))
+}
+
+// report adds errors to a result that succeeds nevertheless.
+func (r *result) report(errs []repo.Finding) {
+	if len(errs) == 0 {
+		return
+	}
+	r.json["errors"] = errs
+	for _, f := range errs {
+		r.printf("error: %s\n", findingText(f))
+	}
+}
+
+// unique drops findings that were reported already.
+func unique(findings []repo.Finding) []repo.Finding {
+	var out []repo.Finding
+	seen := map[string]bool{}
+	for _, f := range findings {
+		if !seen[f.Code+f.Message] {
+			seen[f.Code+f.Message] = true
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func writeJSON(w io.Writer, v any) error {

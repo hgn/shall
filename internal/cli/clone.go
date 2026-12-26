@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -98,6 +99,14 @@ func runClone(ctx context.Context, in *invocation) (res *result, err error) {
 	}
 	in.installHooks(ctx, git)
 	in.concern(errs, r.IDs()...)
+	// The copy is kept even if something is wrong, it can be used for the repair.
+	h, err := walkHistory(ctx, git, head, nil)
+	if err != nil {
+		return nil, fmt.Errorf("compare with the history: %w", err)
+	}
+	historyErrs, historyNotices := historyFindings(h)
+	in.warnings = append(in.warnings, historyErrs...)
+	notices = append(notices, historyNotices...)
 
 	res = newResult()
 	res.json["commit"] = head

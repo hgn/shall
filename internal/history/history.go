@@ -47,8 +47,10 @@ type Commit struct {
 
 	// Ignored is set for a commit before the first one with a shall.toml.
 	Ignored bool
-	state   *state
-	nearest []*Commit // the commit itself if sound, else what it inherits
+	// Boundary is set for a commit that was not compared, see Walk.
+	Boundary bool
+	state    *state
+	nearest  []*Commit // the commit itself if sound, else what it inherits
 }
 
 // History holds the verdicts on all commits that lead to the head.
@@ -80,8 +82,12 @@ type walker struct {
 
 type entry struct{ mode, name, id string }
 
-// Walk judges all commits that lead to head.
-func Walk(objects Objects, head string, partners repo.Resolver) (*History, error) {
+// Walk judges all commits that lead to head. With within, only the commits it
+// accepts are compared with their predecessors: any other one is taken as it is,
+// a reference if it has no errors, and its parents are not read.
+func Walk(objects Objects, head string, partners repo.Resolver,
+	within func(id string) bool) (*History, error) {
+
 	w := &walker{
 		objects: objects, partners: partners, cache: repo.NewCache(), blobs: map[string][]byte{},
 		trees: map[string][]entry{}, states: map[string]*state{},
@@ -128,7 +134,12 @@ func Walk(objects Objects, head string, partners repo.Resolver) (*History, error
 			return nil, err
 		}
 		var pending, parents []string
-		for _, p := range c.parents {
+		given := c.parents
+		boundary := within != nil && !within(id)
+		if boundary {
+			given = nil
+		}
+		for _, p := range given {
 			switch {
 			case absent[p]:
 			case h.Commits[p] != nil:
@@ -151,6 +162,7 @@ func Walk(objects Objects, head string, partners repo.Resolver) (*History, error
 		if err != nil {
 			return nil, fmt.Errorf("commit %.12s: %w", id, err)
 		}
+		commit.Boundary = boundary
 		h.Commits[id] = commit
 		h.Order = append(h.Order, commit)
 		stack = stack[:len(stack)-1]

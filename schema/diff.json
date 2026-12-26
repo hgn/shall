@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Output of shall diff --json",
+  "type": "object",
+  "properties": {
+    "from": {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "common.json#/$defs/anchor"
+        },
+        "content": {
+          "$ref": "common.json#/$defs/content"
+        }
+      },
+      "required": [
+        "anchor",
+        "content"
+      ]
+    },
+    "to": {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "common.json#/$defs/anchor"
+        },
+        "content": {
+          "$ref": "common.json#/$defs/content"
+        }
+      },
+      "required": [
+        "anchor",
+        "content"
+      ]
+    },
+    "notices": {
+      "$ref": "common.json#/$defs/findings"
+    },
+    "errors": {
+      "$ref": "common.json#/$defs/findings"
+    },
+    "sync-needed": {
+      "$ref": "common.json#/$defs/sync-needed"
+    }
+  },
+  "required": [
+    "from",
+    "to"
+  ]
+}

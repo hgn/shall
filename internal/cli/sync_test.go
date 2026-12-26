@@ -89,7 +89,7 @@ func (s *sandbox) sync(wantCode int, args ...string) syncReply {
 
 func (s *sandbox) field(id, name string) any {
 	s.t.Helper()
-	req := s.json(ExitOK, "show", id).Requirement
+	req := s.json(ExitOK, "show", id, "--all").Requirement
 	if v, ok := req[name]; ok {
 		return v
 	}
@@ -453,9 +453,10 @@ func TestSyncRewrittenOrigin(t *testing.T) {
 	if b.frozen() != before {
 		t.Error("changed")
 	}
-	b.ok("plumbing", "fetch", "--accept-rewritten")
-	b.ok("sync")
-	b.ok("check")
+	b.fails("not an option", "plumbing", "fetch", "--accept-rewritten")
+	if _, _, errOut := b.run("sync"); strings.Contains(errOut, "--") {
+		t.Errorf("there is no way to accept it: %s", errOut)
+	}
 }
 
 func TestSyncOrigins(t *testing.T) {

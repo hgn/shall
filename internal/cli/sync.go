@@ -155,13 +155,9 @@ func (d *deciding) mergeMessage(decisions map[string]merge.Decision, otherwise s
 	return strings.Join(messages, "\n")
 }
 
-// conflictObject is a requirement in a conflict, without backlinks.
+// conflictObject is a requirement in a conflict.
 func conflictObject(r *repo.Repository, req *repo.Requirement) map[string]any {
-	o := object(r, req)
-	o["rationale"] = req.Rationale
-	o["attachment"] = views(req, req.Attachments)
-	o["links"] = links(r, req)
-	return o
+	return requirementObject(r, req, req.Version(), req.Content, shape{conflict: true})
 }
 
 // reportConflicts is the result of a call that leaves conflicts undecided.
@@ -310,14 +306,14 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 		*before = &seen
 	}
 
-	f, err := s.fetchOrigin(ctx, url, false)
+	f, err := s.fetchOrigin(ctx, url)
 	if err != nil {
 		return none, err
 	}
 	theirs := f.incoming[branch]
 	switch {
 	case !moved:
-		if err := s.track(ctx, f, false); err != nil {
+		if err := s.track(ctx, f); err != nil {
 			return none, err
 		}
 		if slices.Contains(f.rewritten, branch) {
@@ -367,6 +363,25 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 	res.json["conflicts"] = []any{}
 	res.json["commit"] = nil
 	res.json["received"], res.json["sent"] = 0, 0
+
+	// What comes in is compared before anything is made of it: merging a
+	// rewritten log would only lead to strange conflicts.
+	var common []string
+	if theirs != "" {
+		common, err = s.common(ctx, head, theirs)
+	} else {
+		common, err = s.common(ctx, head, slices.Collect(maps.Values(f.incoming))...)
+	}
+	if err != nil {
+		return none, err
+	}
+	if p.other != nil {
+		found, err := s.verify(ctx, "the state at the origin", theirs, common)
+		if err != nil {
+			return none, err
+		}
+		notices = append(notices, found...)
+	}
 
 	target, merged := head, p.mine
 	switch {
@@ -428,6 +443,15 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 		target, merged = theirs, p.other
 	}
 
+	// The result is compared too, what is only to be sent included.
+	if target != theirs {
+		found, err := s.verify(ctx, "the result", target, common)
+		if err != nil {
+			return none, err
+		}
+		notices = append(notices, found...)
+	}
+	res.report(missing(merged))
 	if target != head {
 		if err := git.CanMoveTo(ctx, target); err != nil {
 			return none, failf("local files are in the way of the merge: %v", err)
@@ -499,7 +523,7 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 	if target != head {
 		notices = append(notices, linkNotices(p.mine, merged)...)
 	}
-	addNotices(res, merged.side.Repo, notices)
+	addNotices(res, merged.side.Repo, unique(notices))
 	return next{result: res}, nil
 }
 

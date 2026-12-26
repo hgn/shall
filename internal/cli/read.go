@@ -87,28 +87,6 @@ func contentView(req *repo.Requirement, content map[string]any) map[string]any {
 	return content
 }
 
-// object is the requirement object of 8.6 without the parts that can be left out.
-func object(r *repo.Repository, req *repo.Requirement) map[string]any {
-	o := map[string]any{
-		"id":      req.ID,
-		"version": req.Version(),
-		"status":  req.Status,
-		"group":   req.Group,
-		"labels":  req.Labels,
-		"content": contentView(req, req.Content),
-	}
-	for name, f := range r.ConfigOf(req.ID).Fields {
-		if f.Content || f.Retired {
-			continue
-		}
-		o[name] = f.Default
-		if v, ok := req.Fields[name]; ok {
-			o[name] = v
-		}
-	}
-	return o
-}
-
 func logObject(e repo.Entry) map[string]any {
 	o := e.Table()
 	o["id"] = e.ID
@@ -189,12 +167,12 @@ func (in *invocation) showAttachment(req *repo.Requirement, content map[string]a
 }
 
 func runShow(ctx context.Context, in *invocation) (*result, error) {
-	const form = "show <id or anchor> [--log] [--versions] | --attachment <name>"
+	const form = "show <id or anchor> [--all] [--log] [--versions] | --attachment <name>"
 	if err := in.wantArgs(1, 1, form); err != nil {
 		return nil, err
 	}
 	name, wantAttachment := in.flag("--attachment")
-	if wantAttachment && (in.has("--log") || in.has("--versions")) {
+	if wantAttachment && (in.has("--all") || in.has("--log") || in.has("--versions")) {
 		return nil, failf("usage: shall %s", form)
 	}
 	r, errs, err := in.load(ctx)
@@ -220,18 +198,13 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	old := version != req.Version()
 
 	res := newResult()
-	o := object(r, req)
-	o["version"], o["content"] = version, contentView(req, content)
-	o["rationale"] = req.Rationale
-	o["attachment"] = views(req, req.Attachments)
+	o := requirementObject(r, req, version, content, shape{
+		all: in.has("--all"), log: in.has("--log"), versions: in.has("--versions")})
 	out := links(r, req)
 	back := backlinks(r, req.ID)
-	o["links"], o["backlinks"] = out, back
-	omitted := []string{}
 
 	res.printf("%s  %s\n", r.ShortAnchor(req.ID, version), req.Status)
 	if r.Requirements[req.ID] == nil {
-		o["partner"] = r.Foreign[req.ID].Partner
 		res.printf("from partner %s, read-only\n", r.Foreign[req.ID].Partner)
 	}
 	if old {
@@ -245,7 +218,11 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 		res.printf("labels: %s\n", strings.Join(req.Labels, ", "))
 	}
 	for _, k := range slices.Sorted(maps.Keys(r.ConfigOf(req.ID).Fields)) {
-		if v, ok := o[k]; ok && strings.HasPrefix(k, "x-") {
+		f := r.ConfigOf(req.ID).Fields[k]
+		if v, ok := req.Fields[k]; !f.Retired && !f.Content {
+			if !ok {
+				v = f.Default
+			}
 			res.printf("%s: %v\n", k, v)
 		}
 	}
@@ -263,35 +240,20 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	}
 
 	if in.has("--log") {
-		entries := []map[string]any{}
 		res.printf("log:\n")
 		for _, e := range req.Log {
-			entries = append(entries, logObject(e))
 			printEntry(res, r, req.ID, e)
 		}
-		o["log"] = entries
-	} else {
-		omitted = append(omitted, "log")
 	}
 	older := len(req.LogVersions()) - 1
 	if in.has("--versions") {
-		versions := map[string]any{}
 		for _, v := range req.LogVersions() {
-			c, ok := req.ContentOf(v)
-			if !ok {
-				continue
-			}
-			versions[v] = contentView(req, c)
-			if v != version {
+			if c, ok := req.ContentOf(v); ok && v != version {
 				res.printf("version %s:\n", r.ShortVersion(req.ID, v))
 				printContent(res, req, c)
 			}
 		}
-		o["versions"] = versions
-	} else {
-		omitted = append(omitted, "versions")
 	}
-	o["omitted"] = omitted
 	var hints []string
 	if !in.has("--log") {
 		hints = append(hints, plural(len(req.Log), "log entry", "log entries")+" (--log)")
@@ -307,6 +269,11 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	}
 	res.json["requirement"] = o
 	res.json["current"] = !old
+	if n := viewAttachments(req, content, req.ID+":"+version); n != nil {
+		res.json["notices"] = []repo.Finding{*n}
+		short := viewAttachments(req, content, r.ShortAnchor(req.ID, version))
+		res.printf("notice: %s\n", short.Message)
+	}
 	return res, nil
 }
 
@@ -364,7 +331,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	if in.has("--filter") {
 		return nil, failf("list --filter is not implemented in this prototype")
 	}
-	if err := in.wantArgs(0, 0, "list [--group <group>] [--labels <labels>]"); err != nil {
+	if err := in.wantArgs(0, 0, "list [--group <group>] [--labels <labels>] [--all]"); err != nil {
 		return nil, err
 	}
 	r, errs, err := in.load(ctx)
@@ -400,9 +367,8 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 			}) {
 			continue
 		}
-		o := object(r, req)
-		o["omitted"] = []string{"rationale", "attachment", "links", "backlinks", "log", "versions"}
-		list = append(list, o)
+		list = append(list, requirementObject(r, req, req.Version(), req.Content,
+			shape{list: true, all: in.has("--all")}))
 		output = append(output, id)
 
 		text, cut := shorten(req.Text())
@@ -463,7 +429,8 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 		ids = append(ids, req.ID)
 		contents[i], anchors[i] = c, r.ShortAnchor(req.ID, version)
 		key := []string{"from", "to"}[i]
-		res.json[key] = map[string]any{"anchor": req.ID + ":" + version, "content": c}
+		res.json[key] = map[string]any{"anchor": req.ID + ":" + version,
+			"content": contentView(req, c)}
 	}
 
 	in.concern(errs, ids...)
@@ -513,7 +480,11 @@ func runCheck(ctx context.Context, in *invocation) (*result, error) {
 		return nil, err
 	}
 	if in.has("--history") && git.HasCommits(ctx) {
-		h, err := walkHistory(ctx, git)
+		head, err := git.Resolve(ctx, "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		h, err := walkHistory(ctx, git, head, nil)
 		if err != nil {
 			return nil, err
 		}
