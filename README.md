@@ -325,7 +325,7 @@ building blocks behind that are available as `shall plumbing` for programs and s
 | Group | Command | Purpose |
 |---|---|---|
 | Read | `shall show <id>` | Show a requirement, on request with `--log` or `--versions` |
-| | `shall list [--filter <expr>] [--group <group>] [--labels <labels>]` | Find requirements |
+| | `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--all]` | Find requirements |
 | | `shall diff <anchor> <anchor>` | Compare two versions |
 | | `shall check` | Check the repository |
 | | `shall outdated <anchor>...` | Show which of the given anchors are no longer current |

@@ -506,14 +506,35 @@ the history is cut off, or if the result would still not be sound.
   given. With `--json`, it says how many of them match.
 - The text output of `list` is a table with a heading and the columns ID with version, status,
   group, labels, last change and text. The text is shortened to the width of the terminal. If the
-  output is not a terminal, the width is 100 characters.
+  output is not a terminal, the width is 100 characters. At least 10 characters of text are shown,
+  even if a row then exceeds the width.
 - If several conditions are given, all of them must hold. `--group` includes all
   groups below. `--labels` requires all labels given.
-- `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
-  variable `req` is the requirement in the form that `--full` yields in 8.7, without `links`,
-  `backlinks` and `omitted`.
+- `--filter` takes an expression in CEL, see below.
 - Whatever else is left out MUST be mentioned, for example the existence of the log or shortened
-  text.
+  text. The table of `list` only has to mark shortened text.
+
+**Filters.** `--filter` takes an expression in the
+[Common Expression Language](https://github.com/google/cel-spec) (CEL) with its standard functions
+and macros. It is evaluated for each requirement and MUST yield a boolean.
+
+- The variable `req` is the requirement in the form that `--full` yields in 8.7, without `omitted`.
+- All keys are always there. `formal` and `formal-language` are empty strings if they are missing,
+  `attachment` is an empty list in both places, and custom fields have their default.
+- Names with a hyphen are written in brackets, such as `req["x-team"]`.
+- `modified` is a string. Since all times have the same form, strings can be compared directly.
+  `timestamp(req.modified)` allows calculations.
+- An unknown key, a wrong type or a result that is not a boolean makes the command fail, even if
+  that only shows for one requirement. An implementation may limit the length and the cost of an
+  expression. Going beyond that makes the command fail too, never yields a part of the result.
+
+| Example | Finds |
+|---|---|
+| `req.status == "active" && "hlr" in req.labels` | Active high-level requirements |
+| `"llr" in req.labels && !req.links.exists(l, l.type == "refines")` | Low-level requirements without a parent |
+| `req.links.exists(l, l.state == "unresolved")` | Requirements with a link that has to be looked at |
+| `req.modified >= "2026-12-01"` | Changes since the beginning of December 2026 |
+| `req.content.formal == ""` | Requirements without a formal statement |
 
 ### 8.4 Outdated anchors
 
@@ -673,7 +694,8 @@ agents should rely on it. Their interface is `--json`. It is never turned on imp
 `SHALL_AGENT`, so the same command always has the same output. Text shortens UUIDs to 8 characters
 and all hashes to 4, so an anchor looks like `30d0da34:9ad4`. If that is ambiguous, all UUIDs or all
 hashes of the output are extended to the same length, until each is unique: a UUID in the whole
-repository, a version within its requirement.
+repository, a version or log entry within its requirement, a commit within Git, and any other hash
+within the output.
 
 All times are in UTC, in every output and regardless of the settings of the computer: in JSON as
 `2026-12-26T12:05:46Z`, in text as `2026-12-26 12:05Z`.
