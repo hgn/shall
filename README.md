@@ -1,7 +1,8 @@
 # Shall: requirements for a world where AI does the building
 
 > **Status: design draft.** This describes what we want to build. The exact rules are in the
-> [specification](spec.md), also a draft. The `shall` tool in this repository is a prototype.
+> [specification](spec.md), also a draft. The pilot implementation is
+> [shall-go](https://github.com/hgn/shall-go).
 
 When AI writes most of the code, and languages like [Rattle](https://github.com/anthropics/rattle)
 can prove that code meets its specification, one question is left: does the specification say what
@@ -605,17 +606,20 @@ signatures, which may be added later.
 whether a formal statement matches its text. It provides the reliable basis on which another tool or
 an agent can examine that.
 
-## Standard and reference
+## The standard and its implementation
 
-Shall, the standard, leads and the `shall` tool is its reference implementation. If they differ, the
-standard is right. The project consists of:
+The standard leads. If an implementation differs from it, the standard is right. The project
+consists of:
 
 1. **The specification**, free for any use, with its own version number recorded in each repository.
 2. **Test cases** with expected results, so that anyone can check their own implementation, and
    JSON Schemas for the output of every command.
-3. **`shall`**, a single program written in Go, without runtime dependencies other than Git.
+3. **[shall-go](https://github.com/hgn/shall-go)**, the pilot implementation of the command `shall`.
+   It is a single program that needs nothing but Git, and it exists to find problems in the
+   standard.
 
-The project manages its own requirements with `shall`.
+The requirements for the standard are managed with `shall` themselves, in
+[shall-requirements](https://github.com/hgn/shall-requirements).
 
 ## Open points
 
@@ -628,9 +632,7 @@ The project manages its own requirements with `shall`.
 
 Do whatever you want with it, nobody has to be named.
 
-- The program and the schemas (`cmd/`, `internal/`, `schema/`) are under the
+- The schemas (`schema/`) are under the
   [BSD Zero Clause License](LICENSE).
 - The texts (`README.md`, `spec.md`, `foundations.md`) are dedicated to the public domain with
   [CC0 1.0](LICENSE-CC0).
-
-The libraries that the program uses have their own licenses.

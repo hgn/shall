@@ -307,7 +307,8 @@ Whoever needs a fixed state uses a snapshot, see 2.3.
 ## 5. Log
 
 The file `log.toml` of a requirement contains the log as a list of tables with the name `entry`,
-each one after its predecessors, and nothing else. They are written with the heading `[[entry]]`:
+each one after its predecessors, and nothing else. Each one MUST be
+written with the heading `[[entry]]`:
 
 ```toml
 [[entry]]
@@ -693,7 +694,7 @@ evidence may start before a requirement is `active`. An anchor that is newer tha
 is `unknown` there.
 
 For `changed`, the current version and the messages of the entries that changed the content are
-included, except for the last entry with the version of the anchor and all its predecessors.
+included, except for all entries with the version of the anchor and all their predecessors.
 
 Bare IDs are not accepted, because they always mean the current version. `shall outdated -` reads
 the anchors from standard input, separated by whitespace.
