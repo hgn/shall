@@ -530,7 +530,8 @@ the anchors from standard input, separated by whitespace.
 |---|---|
 | `shall clone <url> [<directory>]` | Copy a repository, including its partners |
 | `shall sync [<url>]` | Exchange changes with the origin |
-| `shall sync [--mine <ids>] [--theirs <ids>] -m <message>` | The same, and decide conflicts |
+| `shall sync [--mine <ids>] [--theirs <ids>] [<field option>]... -m <message>` | The same, and decide conflicts |
+| `shall sync --edit <ids> [--mine <ids>] [--theirs <ids>] [-m <message>]` | The same, and combine both sides in an editor |
 
 The **origin** is the repository that all copies exchange their changes with. `shall clone` sets it.
 In a repository made with `shall init`, the first `shall sync <url>` does. Another address given
@@ -559,9 +560,25 @@ fields.
 **Conflicts.** `shall sync` lists all conflicts with the fields in which the two sides differ, and
 the command that decides them. There is no pending state: every other command keeps working, and the
 conflicts are reported again by the next `shall sync`. `--mine` selects the state of the current
-branch, `--theirs` the state at the origin. Both take a list of IDs separated by commas. All
-conflicts have to be decided in one call, and naming a requirement without a conflict is an error.
-Whoever wants a combination takes one side and changes it afterwards with `shall modify`.
+branch, `--theirs` the state at the origin. `--edit` combines both. All three take a list of IDs
+separated by commas. All conflicts have to be decided in one call. Naming a requirement twice or one
+without a conflict is an error.
+
+If there is exactly one conflict, field options can be added to `--mine` or `--theirs`. They change
+the selected state before it is recorded, so a combination does not need a second step.
+
+**Combining in an editor.** `--edit` opens the editor that Git would use for a commit message, with
+a temporary file outside the repository. For each requirement named, the file contains every field
+in which the two sides differ, with both values between the conflict markers of Git, and a place for
+the message, which `-m` fills in advance. Links and attachments appear as one line each and can only
+be kept or removed. The files of the repository never contain markers. The form of the temporary
+file is not specified.
+
+After the editor has ended, `shall` reads the result and records it like any other decision. The
+call fails and changes nothing if a marker is left, a value is not valid, the message is empty, the
+editor reports an error, or there is no terminal. Other write commands do not have to wait while the
+editor is open. If one of them changes a requirement named in the call, the decision does not count.
+If the call fails after the editor was open, the temporary file is kept and its path is named.
 
 A decision only counts for what was fetched before. If step 1 brings a further change to a
 requirement named in the call, the call ends with this conflict and decides nothing.
@@ -603,7 +620,7 @@ in daily work. `shall --help` SHOULD mention `shall plumbing` in a single line, 
 | `shall plumbing apply -m <message>` | Run several operations from standard input |
 | `shall plumbing branch` | List branches |
 | `shall plumbing branch <name> [--worktree <directory>]` | Switch to a branch and create it if necessary, optionally in its own worktree |
-| `shall plumbing merge <branch> [--mine <ids>] [--theirs <ids>] [-m <message>]` | Merge a branch into the current one, with the rules of 8.5 |
+| `shall plumbing merge <branch> [<decision>] [-m <message>]` | Merge a branch into the current one, with the rules and the options for decisions of 8.5 |
 | `shall plumbing fetch [--accept-rewritten]` | Step 1 of `shall sync`, for all branches |
 | `shall plumbing push` | Step 4 of `shall sync`. Fails if the origin has news. |
 

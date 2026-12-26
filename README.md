@@ -412,8 +412,18 @@ received 3, sent 2
     theirs  text  "Below 7 °C room temperature the heating turns on."
   nothing changed, decide with: shall sync --mine 7c2e -m <why>
                             or: shall sync --theirs 7c2e -m <why>
+                            or: shall sync --edit 7c2e
   $ shall sync --mine 7c2e -m "6 °C is enough according to the measurement"
   received 3, sent 3
+  ```
+
+- **Both sides can be combined.** `--edit` opens an editor with the differing fields between
+  conflict markers, like a commit message in Git. `shall` reads the result and writes hashes and log
+  itself, so the files of the repository never contain markers. Agents pass the final text directly:
+
+  ```
+  $ shall sync --mine 7c2e --text "Below 6.5 °C room temperature the heating turns on." \
+      -m "Compromise after the measurement"
   ```
 
 - **No half-finished state.** Until the decision everything stays as it was, and work can go on.
