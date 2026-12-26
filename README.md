@@ -9,14 +9,19 @@ was meant? Requirements become the most valuable artifact of a project, yet toda
 documents and tools that were built for human readers and manual upkeep.
 
 **Shall** is an open standard for storing, versioning and connecting requirements. `shall` is its
-command line tool, which people and AI agents use alike.
+command line tool.
+
+An AI agent does not need a big application with everything built in. It needs small tools that do
+exactly one thing, have a precise interface and always give the same answer. That is the Unix
+philosophy, and it fits agents even better than it fits people. Shall is such a tool for
+requirements.
 
 ## Principles
 
 1. **Small, exact core.** Only what is needed to connect and trace requirements across independent
    systems is fixed. Everything else is left to the project.
-2. **Requirements only.** The system knows requirements and the relations between them. Tests, code
-   and hardware are the business of other systems. They point to requirements, never the other way.
+2. **One job.** Shall knows requirements and the relations between them. Tests, code and tickets
+   belong to other tools. They point to requirements, never the other way.
    Whether a requirement is implemented or tested is therefore not recorded here, and neither is the
    address of a system that knows.
 3. **Deterministic.** The same repository state always gives the same result, without a model.
@@ -24,8 +29,8 @@ command line tool, which people and AI agents use alike.
    and other systems can ask whether what they rely on is still current.
 5. **Traceable.** Every change to a requirement, whether content, field or link, records who made
    it, which agent was involved, and why.
-6. **Built for agents, readable for people.** Output is small by default and always says what it
-   left out.
+6. **AI first.** Agents are the main users. Every command has an exact JSON interface, says what it
+   left out, and never asks an agent a question. People get readable text from the same commands.
 7. **Open.** Not tied to a vendor or a model, and usable from a weekend project up to a system of
    many products.
 
