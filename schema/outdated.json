@@ -4,7 +4,15 @@
   "type": "object",
   "properties": {
     "compared-with": {
-      "$ref": "common.json#/$defs/commit"
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/commit"
+        },
+        {
+          "$ref": "common.json#/$defs/hash"
+        }
+      ],
+      "description": "The commit, or the ID of the snapshot."
     },
     "current": {
       "type": "integer",

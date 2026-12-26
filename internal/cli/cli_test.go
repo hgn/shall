@@ -207,17 +207,20 @@ func TestThermostat(t *testing.T) {
 	}
 	r = s.json(ExitOK, "modify", sensor, "--text", "The sensor is accurate to 2 °C.",
 		"-m", "Cheaper part")
-	if len(r.Notices) != 1 || r.Notices[0].Code != "unresolved" || r.Notices[0].IDs[0] != frost {
+	if len(r.Notices) != 1 || r.Notices[0].Code != "affected" || r.Notices[0].IDs[0] != frost {
 		t.Fatalf("notices: %+v", r.Notices)
 	}
-	s.json(ExitOK, "link", frost, "depends-on", sensor, "-m", "checked")
+	// Adding a link that exists is no change.
+	if r := s.json(ExitOK, "link", frost, "depends-on", sensor, "-m", "checked"); r.Commit != nil {
+		t.Fatalf("link again: %+v", r)
+	}
 	if r := s.json(ExitOK, "check"); len(r.Errors) != 0 || len(r.Notices) != 0 {
 		t.Fatalf("check: %+v", r)
 	}
-	if got := s.commits(); got != 7 {
+	if got := s.commits(); got != 6 {
 		t.Errorf("%d commits, want one per write command", got)
 	}
-	if got := s.git("log", "-1", "--format=%s"); got != "checked\n" {
+	if got := s.git("log", "-1", "--format=%s"); got != "Cheaper part\n" {
 		t.Errorf("commit subject %q", got)
 	}
 
@@ -236,10 +239,10 @@ func TestThermostat(t *testing.T) {
 		t.Errorf("sensor: %s", got)
 	}
 	s.stdin = frostAnchor + "\n" + sensorAnchor + "\n"
-	if out := s.ok("outdated", "--against", "HEAD~4", "-"); !strings.Contains(out, "2 of 2") {
+	if out := s.ok("outdated", "--against", "HEAD~3", "-"); !strings.Contains(out, "2 of 2") {
 		t.Errorf("outdated -: %q", out)
 	}
-	s.git("branch", "old", "HEAD~4")
+	s.git("branch", "old", "HEAD~3")
 	r = s.json(ExitFindings, "outdated", "--against", "old", "ffffffff:ffff")
 	if got := r.Outdated[0]; got.Results[0] != "unknown" || got.Anchor != "ffffffff:ffff" {
 		t.Errorf("unknown: %+v", got)
@@ -255,7 +258,7 @@ func TestThermostat(t *testing.T) {
 		t.Errorf("current: %v", r.Current)
 	}
 	out := s.ok("show", sensor, "--log", "--versions")
-	for _, want := range []string{"backlink: depends-on by " + frost[:4], "Cheaper part", "1 °C"} {
+	for _, want := range []string{"backlink: depends-on by " + frost[:8] + "\n", "Cheaper part", "1 °C"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("show lacks %q:\n%s", want, out)
 		}
@@ -284,7 +287,8 @@ func TestFailuresLeaveNoTrace(t *testing.T) {
 	s.fails("stale anchor", "modify", aAnchor[:45], "--status", "active", "-m", "m")
 	s.fails("stale anchor", "link", aAnchor, "refines", c, "-m", "m")
 	s.fails("stale anchor", "detach", aAnchor, "x", "-m", "m")
-	s.fails("current version", "link", c, "refines", aAnchor, "-m", "m")
+	s.fails("is an anchor", "link", c, "refines", aAnchor, "-m", "m")
+	s.fails("is an anchor", "unlink", a, "refines", b+":0000", "-m", "m")
 	s.fails("unknown requirement ID", "show", "zzzz")
 	s.fails("too short", "show", a[:3])
 	s.fails("unknown version", "show", a+":0000000")

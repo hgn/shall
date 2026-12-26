@@ -93,6 +93,7 @@ func runClone(ctx context.Context, in *invocation) (res *result, err error) {
 		return nil, err
 	}
 	notices := s.fetchPartners(ctx, remotes)
+	s.keepSnapshotPartners(ctx, head)
 	r, errs, _, err := loadWorktree(ctx, git)
 	if err != nil {
 		return nil, err

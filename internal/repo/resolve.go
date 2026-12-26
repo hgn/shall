@@ -43,7 +43,12 @@ func (r *Repository) ResolveID(prefix string) (*Requirement, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.Lookup(id), nil
+	// A state from a snapshot lacks what did not exist yet, see At.
+	req := r.Lookup(id)
+	if req == nil {
+		return nil, fmt.Errorf("%w requirement ID %q", ErrUnknown, prefix)
+	}
+	return req, nil
 }
 
 // MatchID returns the only ID of the candidates that starts with prefix.

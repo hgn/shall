@@ -34,10 +34,56 @@
         "replaces"
       ]
     },
-    "link-state": {
-      "enum": [
-        "current",
-        "unresolved"
+    "link-text": {
+      "type": "string",
+      "pattern": "^(refines|depends-on|replaces) [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "snapshot-name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+    },
+    "snapshot": {
+      "description": "The keys of meta.toml except refs, and the number of requirements.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/hash"
+        },
+        "name": {
+          "$ref": "#/$defs/snapshot-name"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "$ref": "#/$defs/date"
+        },
+        "author": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "remotes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/remote"
+          },
+          "minItems": 1
+        },
+        "requirements": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "date",
+        "author",
+        "requirements"
       ]
     },
     "finding": {
@@ -194,16 +240,12 @@
           "$ref": "#/$defs/link-type"
         },
         "target": {
-          "$ref": "#/$defs/anchor"
-        },
-        "state": {
-          "$ref": "#/$defs/link-state"
+          "$ref": "#/$defs/uuid"
         }
       },
       "required": [
         "type",
-        "target",
-        "state"
+        "target"
       ]
     },
     "backlink": {
@@ -214,15 +256,11 @@
         },
         "source": {
           "$ref": "#/$defs/uuid"
-        },
-        "state": {
-          "$ref": "#/$defs/link-state"
         }
       },
       "required": [
         "type",
-        "source",
-        "state"
+        "source"
       ]
     },
     "log-entry": {
@@ -256,14 +294,14 @@
         "link-add": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/link-text"
           },
           "minItems": 1
         },
         "link-remove": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/link-text"
           },
           "minItems": 1
         },

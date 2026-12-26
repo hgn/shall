@@ -46,10 +46,14 @@ const usage = `usage: shall <command> [arguments] [--json]
 read:
   show <id or anchor> [--full] [--log] [--versions]
   show <id or anchor> --attachment <name>
-  list [--filter <expr>] [--group <group>] [--labels <labels>] [--all] [--full]
+  show <id> --snapshot <snapshot> [--full]
+  list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>]
+       [--all] [--full]
   diff <anchor> <anchor>
+  diff <snapshot> [<snapshot>]
+  snapshot
   check [--history]
-  outdated [--against <commit or branch>] <anchor>... | -
+  outdated [--against <snapshot, commit or branch>] <anchor>... | -
 
 write:
   init [<directory>] [--object-format sha1|sha256]
@@ -63,6 +67,7 @@ write:
   group [add|remove <group>]
   label [add|remove <label>]
   field [add <name> --type <type> --default <value> [--content] | remove <name>]
+  snapshot new --name <name> [--description <text>]
   recover [--history] [--discard] [--dry-run]
 
 exchange:
@@ -133,10 +138,11 @@ func init() {
 		"sync":   {run: runSync, flags: []string{"-m", "--mine", "--theirs"}, fields: true},
 		"remote": {run: runRemote, flags: []string{"-m", "--accept-rewritten"}},
 		"show": {run: runShow, flags: []string{
-			"--full", "--log", "--versions", "--attachment"}},
+			"--full", "--log", "--versions", "--attachment", "--snapshot"}},
 		"list": {run: runList, flags: []string{
-			"--group", "--labels", "--filter", "--all", "--full"}},
+			"--group", "--labels", "--filter", "--snapshot", "--all", "--full"}},
 		"diff":     {run: runDiff},
+		"snapshot": {run: runSnapshot, flags: []string{"-m", "--name", "--description"}},
 		"check":    {run: runCheck, flags: []string{"--history"}},
 		"outdated": {run: runOutdated, flags: []string{"--against"}},
 
@@ -156,7 +162,8 @@ var options = map[string]bool{
 	"--status": true, "--group": true, "--labels": true, "--rationale": true,
 	"--description": true, "--name": true, "--type": true, "--default": true,
 	"--attachment": true, "--filter": true, "--against": true, "--object-format": true,
-	"--mine": true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
+	"--snapshot": true,
+	"--mine":     true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
 	"--content": false, "--discard": false, "--dry-run": false, "--history": false, "--log": false, "--versions": false,
 	"--all": false, "--full": false, "--json": false, "--help": false, "-h": false,
 }
@@ -427,8 +434,9 @@ func unique(findings []repo.Finding) []repo.Finding {
 	var out []repo.Finding
 	seen := map[string]bool{}
 	for _, f := range findings {
-		if !seen[f.Code+f.Message] {
-			seen[f.Code+f.Message] = true
+		key := f.Code + f.Message + strings.Join(f.IDs, ",")
+		if !seen[key] {
+			seen[key] = true
 			out = append(out, f)
 		}
 	}

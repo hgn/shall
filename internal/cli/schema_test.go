@@ -104,6 +104,10 @@ func validate(t *testing.T, args []string, code int, stdout string) {
 		t.Fatal(err)
 	}
 	name := strings.ReplaceAll(in.name, " ", "-")
+	// "snapshot new" is an action with an output of its own.
+	if in.name == "snapshot" && len(in.args) > 0 && in.args[0] == "new" {
+		name = "snapshot-new"
+	}
 	if code == ExitFailed {
 		validated.Store("error "+name, true)
 		name = "error"
@@ -197,6 +201,21 @@ func TestSchemas(t *testing.T) {
 	parent := a.at(filepath.Dir(a.dir))
 	parent.json(ExitOK, "clone", tm.hub, "c")
 
+	j(ExitOK, "snapshot")
+	j(ExitOK, "snapshot", "new", "--name", "v1", "--description", "d")
+	j(ExitOK, "modify", first, "--status", "retired", "-m", "m")
+	j(ExitOK, "new", "--text", "later", "-m", "m")
+	j(ExitOK, "remote", "add", "p", other.dir)
+	j(ExitOK, "snapshot", "new", "--name", "v2")
+	j(ExitOK, "snapshot")
+	j(ExitOK, "list", "--all")
+	j(ExitOK, "list", "--snapshot", "v1", "--all", "--full")
+	j(ExitOK, "show", first, "--snapshot", "v1", "--full")
+	j(ExitOK, "diff", "v1")
+	j(ExitOK, "diff", "v1", "v2")
+	j(ExitFindings, "outdated", "--against", "v2", first+":ffff")
+	j(ExitFailed, "snapshot", "new", "--name", "v1")
+
 	// Errors: one of each command, and the ones that are not about a command.
 	outside := a.at(t.TempDir())
 	for name := range commands {
@@ -218,7 +237,7 @@ func TestSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"common", "error"}
-	for name := range commands {
+	for _, name := range append(slices.Collect(maps.Keys(commands)), "snapshot new") {
 		file := strings.ReplaceAll(name, " ", "-")
 		want = append(want, file)
 		for _, key := range []string{file, "error " + file} {

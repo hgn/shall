@@ -9,8 +9,8 @@ import (
 )
 
 // ReadDir takes a snapshot of the files of the format below root.
-func ReadDir(root string) (Snapshot, error) {
-	snap := Snapshot{}
+func ReadDir(root string) (Tree, error) {
+	snap := Tree{}
 	read := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {

@@ -23,7 +23,7 @@ import (
 type mutation struct {
 	repo    *repo.Repository // the state before the command
 	missing []repo.Finding   // partners that have not been fetched
-	snap    repo.Snapshot
+	snap    repo.Tree
 	files   map[string][]byte
 
 	identity gitx.Identity
@@ -168,6 +168,7 @@ func (in *invocation) write(ctx context.Context, message string,
 		return nil, err
 	}
 	errs, missing = blocking(errs)
+	errs = append(errs, repo.LostTargets(result, before)...)
 	if len(errs) > 0 {
 		return nil, &failure{message: m.refusal, errors: errs}
 	}
@@ -184,8 +185,30 @@ func (in *invocation) write(ctx context.Context, message string,
 			out.notices = append(out.notices, n)
 		}
 	}
+	out.notices = append(out.notices, affected(before, result)...)
 	out.commit, err = git.Commit(ctx, m.files, in.commitMessage(message), m.identity.Env())
 	return out, err
+}
+
+// affected names the requirements that need a second look after a change of
+// those they refine or depend on. This is a notice of write commands, not a
+// finding of section 7.
+func affected(before, after *repo.Repository) []repo.Finding {
+	found := repo.Affected(before, after)
+	var out []repo.Finding
+	for _, id := range slices.Sorted(maps.Keys(found)) {
+		out = append(out, newFinding("affected", linkText(after, found[id]), id))
+	}
+	return out
+}
+
+// linkText lists links as "<type> <short ID>".
+func linkText(r *repo.Repository, links []repo.Link) string {
+	var parts []string
+	for _, l := range links {
+		parts = append(parts, l.Type+" "+r.ShortID(l.Target))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // blocking separates the errors that stop a write command from the partners
@@ -211,7 +234,8 @@ func (in *invocation) commitMessage(message string) string {
 
 // scope is what Shall keeps its data in. The attributes come first, see
 // gitx.Repo.Restore.
-var scope = []string{repo.AttributesFile, repo.ConfigFile, repo.IndexFile, repo.RequirementsDir}
+var scope = []string{repo.AttributesFile, repo.ConfigFile, repo.IndexFile, repo.RequirementsDir,
+	repo.SnapshotsDir}
 
 // checkClean fails if a write command must not run.
 func checkClean(ctx context.Context, git gitx.Repo, paths ...string) error {
@@ -586,25 +610,22 @@ func prepareUnlink(in *invocation) (func(*mutation) error, error) {
 }
 
 // linkTo finds the link of the type whose target matches the argument, -1 if
-// there is none.
-func (m *mutation) linkTo(req *repo.Requirement, typ, arg string) (int, error) {
-	prefix, version, _ := strings.Cut(arg, ":")
+// there is none. It does not need the target to be there.
+func linkTo(req *repo.Requirement, typ, arg string) (int, error) {
 	var targets []string
 	for _, l := range req.Links {
 		if l.Type == typ {
 			targets = append(targets, l.Target)
 		}
 	}
-	target, err := repo.MatchID(prefix, targets)
+	target, err := repo.MatchID(arg, targets)
 	if errors.Is(err, repo.ErrUnknown) {
 		return -1, nil
 	}
 	if err != nil {
 		return -1, err
 	}
-	return slices.IndexFunc(req.Links, func(l repo.Link) bool {
-		return l.Type == typ && l.Target == target && strings.HasPrefix(l.Version, version)
-	}), nil
+	return slices.Index(req.Links, repo.Link{Type: typ, Target: target}), nil
 }
 
 func (in *invocation) changeLink(remove bool) (func(*mutation) error, error) {
@@ -615,30 +636,29 @@ func (in *invocation) changeLink(remove bool) (func(*mutation) error, error) {
 	if !slices.Contains(repo.LinkTypes, typ) {
 		return nil, failf("unknown link type %q, use %s", typ, strings.Join(repo.LinkTypes, ", "))
 	}
+	if strings.Contains(in.args[2], ":") {
+		return nil, failf("%q is an anchor, the target of a link is given as an ID", in.args[2])
+	}
 	return func(m *mutation) error {
 		old, err := writable(m.repo, in.args[0])
 		if err != nil {
 			return err
 		}
 		req := old.Clone()
-		index := func(target string) int {
-			return slices.IndexFunc(req.Links, func(l repo.Link) bool {
-				return l.Type == typ && l.Target == target
-			})
-		}
-		target, version, err := m.repo.Resolve(in.args[2])
+		target, _, err := m.repo.Resolve(in.args[2])
 		if errors.Is(err, repo.ErrUnknown) && len(m.missing) > 0 {
-			// The target may belong to a partner that is missing. Removing the
-			// link does not need it, making one does.
-			if remove {
-				i, e := m.linkTo(req, typ, in.args[2])
-				if e != nil {
-					return e
-				}
-				if i >= 0 {
-					req.Links = slices.Delete(req.Links, i, i+1)
-					return m.put(old, req)
-				}
+			// The target may belong to a partner that is missing. A link that is
+			// there does not need it, making one does.
+			i, e := linkTo(req, typ, in.args[2])
+			if e != nil {
+				return e
+			}
+			switch {
+			case i >= 0 && remove:
+				req.Links = slices.Delete(req.Links, i, i+1)
+				return m.put(old, req)
+			case i >= 0:
+				return nil // it exists already
 			}
 			return &failure{message: err.Error() + ", it may belong to a partner that is missing",
 				errors: m.missing}
@@ -646,29 +666,16 @@ func (in *invocation) changeLink(remove bool) (func(*mutation) error, error) {
 		if err != nil {
 			return err
 		}
-		i := index(target.ID)
-		if remove {
-			if i < 0 {
-				return failf("there is no %s link from %s to %s", typ,
-					m.repo.ShortID(req.ID), m.repo.ShortID(target.ID))
-			}
-			if version != "" && version != req.Links[i].Version {
-				return failf("the link points to %s, not to %s",
-					m.repo.ShortAnchor(target.ID, req.Links[i].Version),
-					m.repo.ShortAnchor(target.ID, version))
-			}
+		link := repo.Link{Type: typ, Target: target.ID}
+		i := slices.Index(req.Links, link)
+		switch {
+		case remove && i < 0:
+			return failf("there is no %s link from %s to %s", typ,
+				m.repo.ShortID(req.ID), m.repo.ShortID(target.ID))
+		case remove:
 			req.Links = slices.Delete(req.Links, i, i+1)
-			return m.put(old, req)
-		}
-		if version != "" && version != target.Version() {
-			return failf("a link is made to the current version, which is %s",
-				m.repo.ShortAnchor(target.ID, target.Version()))
-		}
-		link := repo.Link{Type: typ, Target: target.ID, Version: target.Version()}
-		if i < 0 {
+		case i < 0:
 			req.Links = append(req.Links, link)
-		} else {
-			req.Links[i] = link
 		}
 		return m.put(old, req)
 	}, nil
@@ -1023,12 +1030,13 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	defer unlock()
 	// An existing .gitattributes is extended, committed or not.
 	if err := checkClean(ctx, git, repo.ConfigFile, repo.IndexFile,
-		repo.RequirementsDir); err != nil {
+		repo.RequirementsDir, repo.SnapshotsDir); err != nil {
 		return nil, err
 	}
-	if _, err := os.Lstat(filepath.Join(dir, repo.RequirementsDir)); !errors.Is(err, fs.ErrNotExist) {
-		return nil, failf("%s exists already, but there is no %s",
-			repo.RequirementsDir, repo.ConfigFile)
+	for _, name := range []string{repo.RequirementsDir, repo.SnapshotsDir} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
+			return nil, failf("%s exists already, but there is no %s", name, repo.ConfigFile)
+		}
 	}
 	if _, err := git.Author(ctx); err != nil {
 		return nil, err

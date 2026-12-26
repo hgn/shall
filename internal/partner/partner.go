@@ -185,6 +185,39 @@ func (s *Store) FetchAll(ctx context.Context, remotes []repo.Remote) []Status {
 	return out
 }
 
+// Keep makes sure of commits that are no longer the recorded ones, and of those
+// of their partners, as far as that is possible.
+func (s *Store) Keep(ctx context.Context, remotes []repo.Remote) {
+	type item struct {
+		base string
+		repo.Remote
+	}
+	var queue []item
+	for _, r := range remotes {
+		queue = append(queue, item{s.base, r})
+	}
+	seen, fetched := map[string]bool{}, map[string]bool{}
+	for len(queue) > 0 {
+		next := queue[0]
+		queue = queue[1:]
+		at := location(next.base, next.URL)
+		if seen[at+" "+next.Commit] || !validID(next.Commit) {
+			continue
+		}
+		seen[at+" "+next.Commit] = true
+		if c := s.cache(at); (!s.exists(c) || !c.Has(ctx, next.Commit)) && !fetched[at] {
+			fetched[at] = true
+			_, _, _ = s.fetch(ctx, at)
+		}
+		_ = s.pin(ctx, at, next.Commit)
+		if r := s.at(ctx, at, next.Commit); r != nil {
+			for _, child := range r.Config.Remotes {
+				queue = append(queue, item{at, child})
+			}
+		}
+	}
+}
+
 // pin makes sure the commit is there and stays there.
 func (s *Store) pin(ctx context.Context, at, commit string) error {
 	if !validID(commit) {

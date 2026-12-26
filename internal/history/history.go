@@ -22,12 +22,18 @@ type Objects interface {
 	Get(id string) (kind string, data []byte, err error)
 }
 
-// Lost names what a state lacks compared with another one.
+// Lost names what a state lacks compared with another one: log entries of a
+// requirement, or snapshots.
 type Lost struct {
-	ID      string
-	Missing bool     // the requirement is not there at all
-	Entries []string // log entry IDs
+	ID        string   // of the requirement, empty for snapshots
+	Missing   bool     // the requirement is not there at all
+	Entries   []string // log entry IDs
+	Snapshots []string // their directory names
 }
+
+// snapshotsKey stands for snapshots/ among the requirement directories: it too
+// is a set of IDs that may only grow. No UUID looks like it.
+const snapshotsKey = repo.SnapshotsDir
 
 // state is what the files of one commit hold. Commits with the same files share
 // it.
@@ -77,7 +83,7 @@ type walker struct {
 	// numbers: there are very many of them in a long history.
 	entries map[string][]uint32
 	numbers map[string]uint32
-	ids     []string
+	ids     []string // by number, of log entries and of snapshots
 }
 
 type entry struct{ mode, name, id string }
@@ -230,6 +236,11 @@ func (w *walker) lost(sound []*Commit, s *state) []Lost {
 				if found[id] == nil {
 					found[id] = &Lost{ID: id, Missing: !present}
 				}
+				if id == snapshotsKey {
+					dir, _, _ := strings.Cut(w.ids[e], " ")
+					*found[id] = Lost{Snapshots: append(found[id].Snapshots, dir)}
+					continue
+				}
 				found[id].Entries = append(found[id].Entries, w.ids[e])
 			}
 		}
@@ -252,7 +263,10 @@ func (h *History) Entries(id string) []string {
 }
 
 // IDs returns the requirements of the head.
-func (h *History) IDs() []string { return slices.Collect(maps.Keys(h.Head.state.keys)) }
+func (h *History) IDs() []string {
+	return slices.DeleteFunc(slices.Collect(maps.Keys(h.Head.state.keys)),
+		func(id string) bool { return id == snapshotsKey })
+}
 
 // LostBy reports what a new commit on top of the head with the files of target
 // would still lack. It is only sound if this is empty.
@@ -301,7 +315,7 @@ func (w *walker) tree(id string) ([]entry, error) {
 }
 
 // add puts a tree entry into the snapshot, directories expanded.
-func (w *walker) add(snap repo.Snapshot, path string, e entry) error {
+func (w *walker) add(snap repo.Tree, path string, e entry) error {
 	switch {
 	case e.mode == "40000":
 		entries, err := w.tree(e.id)
@@ -352,7 +366,7 @@ func (w *walker) state(tree string) (*state, error) {
 	w.oldBlobs, w.blobs = w.blobs, map[string][]byte{}
 	w.oldTrees, w.trees = w.trees, map[string][]entry{}
 	s := &state{keys: map[string]string{}}
-	snap := repo.Snapshot{}
+	snap := repo.Tree{}
 	keys := map[string]string{}
 	for _, e := range files {
 		s.config = s.config || e.name == repo.ConfigFile
@@ -367,6 +381,17 @@ func (w *walker) state(tree string) (*state, error) {
 					s.keys[d.name] = d.name + " " + d.id
 				}
 			}
+		}
+		if e.name == repo.SnapshotsDir && e.mode == "40000" {
+			dirs, err := w.tree(e.id)
+			if err != nil {
+				return nil, err
+			}
+			keys[e.name] = e.id
+			for _, d := range dirs {
+				keys[e.name+"/"+d.name] = d.id
+			}
+			s.keys[snapshotsKey] = snapshotsKey + " " + e.id
 		}
 		if err := w.add(snap, e.name, e); err != nil {
 			return nil, err
@@ -385,7 +410,20 @@ func (w *walker) state(tree string) (*state, error) {
 		for id, req := range r.Requirements {
 			key := s.keys[id]
 			if _, known := w.entries[key]; !known {
-				w.entries[key] = w.number(req.Log)
+				ids := make([]string, len(req.Log))
+				for i, e := range req.Log {
+					ids[i] = e.ID
+				}
+				w.entries[key] = w.number(ids)
+			}
+		}
+		if key := s.keys[snapshotsKey]; key != "" {
+			if _, known := w.entries[key]; !known {
+				ids := make([]string, len(r.Snapshots))
+				for i, sn := range r.Snapshots {
+					ids[i] = sn.Dir + " " + sn.ID
+				}
+				w.entries[key] = w.number(ids)
 			}
 		}
 	}
@@ -393,14 +431,14 @@ func (w *walker) state(tree string) (*state, error) {
 	return s, nil
 }
 
-func (w *walker) number(log []repo.Entry) []uint32 {
-	out := make([]uint32, len(log))
-	for i, e := range log {
-		n, ok := w.numbers[e.ID]
+func (w *walker) number(ids []string) []uint32 {
+	out := make([]uint32, len(ids))
+	for i, id := range ids {
+		n, ok := w.numbers[id]
 		if !ok {
 			n = uint32(len(w.ids))
-			w.numbers[e.ID] = n
-			w.ids = append(w.ids, e.ID)
+			w.numbers[id] = n
+			w.ids = append(w.ids, id)
 		}
 		out[i] = n
 	}

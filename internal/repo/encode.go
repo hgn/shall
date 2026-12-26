@@ -147,7 +147,7 @@ func EncodeRequirement(r *Requirement) []byte {
 	for _, l := range r.Links {
 		w.WriteString("\n[[link]]\n")
 		w.kv("type", l.Type)
-		w.kv("target", l.Anchor())
+		w.kv("target", l.Target)
 	}
 	for _, e := range r.Log {
 		w.WriteString("\n[[log]]\n")

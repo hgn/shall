@@ -14,10 +14,10 @@ import (
 	"shall/internal/canon"
 )
 
-// Snapshot holds the bytes of the files named in Files, directories expanded,
+// Tree holds the bytes of the files named in Files, directories expanded,
 // keyed by slash separated path. A nil value marks something that is not a
 // regular file.
-type Snapshot map[string][]byte
+type Tree map[string][]byte
 
 // ErrSpecVersion is returned for a repository this implementation must refuse.
 var ErrSpecVersion = errors.New("unknown spec-version")
@@ -223,14 +223,33 @@ func decodeConfig(data []byte, errs *[]string) (Config, error) {
 			c.Fields[name] = f
 		}
 	}
+	c.Remotes = append(c.Remotes, t.remotes(ConfigFile)...)
+	t.done()
+	return c, nil
+}
+
+func (t *table) remotes(where string) []Remote {
+	var out []Remote
 	for _, m := range t.tables("remote", false) {
-		rt := newTable(m, ConfigFile+": remote", errs)
-		c.Remotes = append(c.Remotes, Remote{
+		rt := newTable(m, where+": remote", t.errs)
+		out = append(out, Remote{
 			Name: rt.str("name", true), URL: rt.str("url", true), Commit: rt.str("commit", true)})
 		rt.done()
 	}
-	t.done()
-	return c, nil
+	return out
+}
+
+func (t *table) date(key string) time.Time {
+	v, ok := t.get(key, true)
+	if !ok {
+		return time.Time{}
+	}
+	d, isTime := v.(time.Time)
+	_, offset := d.Zone()
+	if !isTime || offset != 0 || d.Nanosecond() != 0 {
+		t.fail("%s must be a UTC date and time in whole seconds", key)
+	}
+	return d.UTC()
 }
 
 // TypeOf returns the declared type name that matches v.
@@ -325,14 +344,7 @@ func decodeEntry(m map[string]any, where string, errs *[]string) Entry {
 	if _, ok := m["message"]; ok && e.Message == "" {
 		t.fail("message must not be empty")
 	}
-	if v, ok := t.get("date", true); ok {
-		d, isTime := v.(time.Time)
-		_, offset := d.Zone()
-		if !isTime || offset != 0 || d.Nanosecond() != 0 {
-			t.fail("date must be a UTC date and time in whole seconds")
-		}
-		e.Date = d.UTC()
-	}
+	e.Date = t.date("date")
 	if _, ok := m["agent"]; ok {
 		if e.Agent = t.str("agent", true); e.Agent == "" {
 			t.fail("agent must not be empty")
@@ -366,21 +378,13 @@ func decodeEntry(m map[string]any, where string, errs *[]string) Entry {
 	return e
 }
 
-// ParseLink parses the "<type> <anchor>" form of a log entry.
+// ParseLink parses the "<type> <uuid>" form of a log entry.
 func ParseLink(s string) (Link, bool) {
-	typ, anchor, ok := strings.Cut(s, " ")
-	if !ok || !slices.Contains(LinkTypes, typ) {
+	typ, id, ok := strings.Cut(s, " ")
+	if !ok || !slices.Contains(LinkTypes, typ) || !uuidPattern.MatchString(id) {
 		return Link{}, false
 	}
-	return parseTarget(typ, anchor)
-}
-
-func parseTarget(typ, anchor string) (Link, bool) {
-	id, version, ok := strings.Cut(anchor, ":")
-	if !ok || !uuidPattern.MatchString(id) || !hashPattern.MatchString(version) {
-		return Link{}, false
-	}
-	return Link{Type: typ, Target: id, Version: version}, true
+	return Link{Type: typ, Target: id}, true
 }
 
 func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
@@ -433,12 +437,11 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 		lt := newTable(lm, where+": link", errs)
 		typ, target := lt.str("type", true), lt.str("target", true)
 		lt.done()
-		l, ok := parseTarget(typ, target)
-		if !ok || !slices.Contains(LinkTypes, typ) {
+		if !slices.Contains(LinkTypes, typ) || !uuidPattern.MatchString(target) {
 			lt.fail("invalid link type %q or target %q", typ, target)
 			continue
 		}
-		r.Links = append(r.Links, l)
+		r.Links = append(r.Links, Link{Type: typ, Target: target})
 	}
 	for i, em := range t.tables("log", true) {
 		r.Log = append(r.Log, decodeEntry(em, fmt.Sprintf("%s: log entry %d", where, i+1), errs))
@@ -461,6 +464,10 @@ type directory struct {
 // keeping every state would need memory quadratic in its length.
 type Cache struct {
 	current, previous map[string]*directory
+	// The snapshots change rarely, so that one of each is enough.
+	snapshots    map[string]*Snapshot
+	snapshotSet  *snapshotSet
+	snapshotsKey string
 }
 
 // NewCache returns an empty Cache.
@@ -470,7 +477,7 @@ func (c *Cache) rotate() {
 	c.previous, c.current = c.current, map[string]*directory{}
 }
 
-func decodeDirectory(id string, snap Snapshot, paths []string) *directory {
+func decodeDirectory(id string, snap Tree, paths []string) *directory {
 	d := &directory{}
 	report := func(code string, errs []string) {
 		for _, m := range errs {
@@ -539,7 +546,7 @@ func decodeDirectory(id string, snap Snapshot, paths []string) *directory {
 
 // decode parses a snapshot. keys names the directories that may be taken from
 // the cache.
-func decode(snap Snapshot, keys map[string]string, cache *Cache) (
+func decode(snap Tree, keys map[string]string, cache *Cache) (
 	*Repository, []Finding, map[string]*directory, error,
 ) {
 	repo := &Repository{Requirements: map[string]*Requirement{}}
@@ -566,6 +573,9 @@ func decode(snap Snapshot, keys map[string]string, cache *Cache) (
 			continue
 		}
 		parts := strings.Split(p, "/")
+		if parts[0] == SnapshotsDir {
+			continue // see decodeSnapshots
+		}
 		if len(parts) > 2 && uuidPattern.MatchString(parts[1]) {
 			paths[parts[1]] = append(paths[parts[1]], p)
 			continue

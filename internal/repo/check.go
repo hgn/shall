@@ -28,10 +28,10 @@ func finding(code, message string, ids ...string) Finding {
 	return Finding{Code: code, Message: message, IDs: list}
 }
 
-// Load decodes a snapshot and runs all checks. Problems with the files are
+// Load decodes a tree and runs all checks. Problems with the files are
 // returned as findings; the repository then holds what could be read. The error
 // is only set for a repository that must not be worked on at all.
-func Load(snap Snapshot, partners Resolver) (r *Repository, errs, notices []Finding, err error) {
+func Load(snap Tree, partners Resolver) (r *Repository, errs, notices []Finding, err error) {
 	r, errs, directories, external, err := check(snap, nil, nil, partners)
 	if err != nil {
 		return nil, nil, nil, err
@@ -41,12 +41,13 @@ func Load(snap Snapshot, partners Resolver) (r *Repository, errs, notices []Find
 			notices = append(notices, r.notices(r.Requirements[id])...)
 		}
 	}
+	notices = append(notices, r.snapshotNames()...)
 	return r, errs, append(notices, external.Notices...), nil
 }
 
 // Validate is Load without the notices, for reading many snapshots: the
 // requirement directories that keys names are taken from the cache.
-func Validate(snap Snapshot, keys map[string]string, cache *Cache, partners Resolver) (
+func Validate(snap Tree, keys map[string]string, cache *Cache, partners Resolver) (
 	*Repository, []Finding, error,
 ) {
 	r, errs, _, _, err := check(snap, keys, cache, partners)
@@ -57,7 +58,7 @@ func broken(d *directory) bool {
 	return slices.ContainsFunc(d.decode, func(f Finding) bool { return f.Code == "format" })
 }
 
-func check(snap Snapshot, keys map[string]string, cache *Cache, partners Resolver) (
+func check(snap Tree, keys map[string]string, cache *Cache, partners Resolver) (
 	*Repository, []Finding, map[string]*directory, External, error,
 ) {
 	var external External
@@ -89,6 +90,10 @@ func check(snap Snapshot, keys map[string]string, cache *Cache, partners Resolve
 		errs = append(errs, r.checkLinks(req)...)
 	}
 	errs = append(errs, r.checkCycles()...)
+	snapshots := decodeSnapshots(snap, keys, cache)
+	r.Snapshots = snapshots.list
+	errs = append(errs, snapshots.findings...)
+	errs = append(errs, r.checkRefs(snapshots, directories)...)
 	return r, errs, directories, external, nil
 }
 
@@ -282,16 +287,10 @@ func (r *Repository) checkLinks(req *Requirement) []Finding {
 	var out []Finding
 	seen := map[string]bool{}
 	for _, l := range req.Links {
-		target := r.Lookup(l.Target)
-		switch {
-		case target == nil && r.incomplete:
-		case target == nil:
+		// An unknown target may well exist at a partner that is missing.
+		if r.Lookup(l.Target) == nil && !r.incomplete {
 			out = append(out, finding("link-target", fmt.Sprintf(
 				"%s: the target %s does not exist", l.Type, r.ShortID(l.Target)), req.ID))
-		case !slices.Contains(target.LogVersions(), l.Version):
-			out = append(out, finding("link-target", fmt.Sprintf(
-				"%s: %s has no version %s", l.Type, r.ShortID(l.Target),
-				MarkHash(l.Version, target.LogVersions())), req.ID))
 		}
 		key := l.Type + " " + l.Target
 		if seen[key] {
@@ -358,17 +357,10 @@ func (r *Repository) notices(req *Requirement) []Finding {
 		if target == nil {
 			continue
 		}
-		if cur := target.Version(); cur != l.Version {
-			f := finding("unresolved", fmt.Sprintf("%s %s, now %s", l.Type,
-				r.ShortAnchor(l.Target, l.Version), r.ShortAnchor(l.Target, cur)), req.ID)
-			f.Target = target.ID
-			out = append(out, f)
-		}
 		binding := req.Status == "draft" || req.Status == "active"
-		ended := target.Status == "rejected" || target.Status == "retired"
-		if binding && ended && l.Type != "replaces" {
+		if binding && target.Ended() && l.Type != "replaces" {
 			f := finding("inactive-target", fmt.Sprintf("%s %s, which is %s", l.Type,
-				r.ShortAnchor(l.Target, l.Version), target.Status), req.ID)
+				r.ShortID(l.Target), target.Status), req.ID)
 			f.Target = target.ID
 			out = append(out, f)
 		}

@@ -15,7 +15,7 @@ import (
 
 // Side is one of the three states of a merge.
 type Side struct {
-	Files repo.Snapshot
+	Files repo.Tree
 	Repo  *repo.Repository
 }
 
@@ -49,7 +49,8 @@ type Conflict struct {
 	Mine, Theirs *repo.Requirement
 }
 
-// Result holds shall.toml, shall.index and everything below requirements/. An
+// Result holds shall.toml, shall.index and everything below requirements/ and
+// snapshots/. An
 // undecided conflict is filled with the own state, so that the rest can be
 // checked, but such a result must not be committed.
 type Result struct {
@@ -66,7 +67,7 @@ func (d *Declaration) Error() string {
 	return d.What + " is declared differently on both sides, change it on one of them"
 }
 
-func directory(files repo.Snapshot, id string) map[string][]byte {
+func directory(files repo.Tree, id string) map[string][]byte {
 	prefix := repo.RequirementsDir + "/" + id + "/"
 	out := map[string][]byte{}
 	for p, data := range files {
@@ -143,6 +144,14 @@ func Merge(in Input) (*Result, error) {
 		if bytes.Equal(res.Files[repo.ConfigFile], repo.EncodeConfig(&s.Repo.Config)) {
 			res.Files[repo.ConfigFile] = s.Files[repo.ConfigFile]
 			break
+		}
+	}
+	// The snapshots of both sides are kept, they are never changed.
+	for _, s := range []Side{in.Theirs, in.Mine} {
+		for p, data := range s.Files {
+			if strings.HasPrefix(p, repo.SnapshotsDir+"/") {
+				res.Files[p] = data
+			}
 		}
 	}
 	heads := map[string]string{}

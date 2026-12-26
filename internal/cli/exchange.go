@@ -264,7 +264,8 @@ func (s *session) commitMerge(ctx context.Context, p *plan, res *merge.Result, m
 	var other []string
 	for _, f := range conflicted {
 		if f != repo.ConfigFile && f != repo.IndexFile &&
-			!strings.HasPrefix(f, repo.RequirementsDir+"/") {
+			!strings.HasPrefix(f, repo.RequirementsDir+"/") &&
+			!strings.HasPrefix(f, repo.SnapshotsDir+"/") {
 			other = append(other, f)
 		}
 	}
@@ -273,7 +274,7 @@ func (s *session) commitMerge(ctx context.Context, p *plan, res *merge.Result, m
 			"change them on one side: %s", strings.Join(other, ", "))
 	}
 	tree, err = s.git.BuildTree(ctx, tree, res.Files,
-		repo.ConfigFile, repo.IndexFile, repo.RequirementsDir)
+		repo.ConfigFile, repo.IndexFile, repo.RequirementsDir, repo.SnapshotsDir)
 	if err != nil {
 		return "", nil, err
 	}
@@ -282,6 +283,8 @@ func (s *session) commitMerge(ctx context.Context, p *plan, res *merge.Result, m
 		return "", nil, err
 	}
 	// A partner that is missing is reported, it does not prevent the exchange.
+	result.errs = append(result.errs,
+		repo.LostTargets(result.side.Repo, p.mine.side.Repo, p.other.side.Repo)...)
 	if len(result.errs) > 0 {
 		return "", nil, &failure{message: "the result of the merge would be invalid, " +
 			"nothing was changed", errors: result.errs}
@@ -290,20 +293,24 @@ func (s *session) commitMerge(ctx context.Context, p *plan, res *merge.Result, m
 	return commit, result, err
 }
 
-// linkNotices returns the notices about links that start or end at a requirement
-// that differs between the two states.
-func linkNotices(before, after *state) []repo.Finding {
+// changeNotices returns what there is to say about the changes from one state
+// to the other: the notices about links that start or end at a requirement that
+// differs, the requirements that are affected, and names that two snapshots now
+// share.
+func changeNotices(before, after *state) []repo.Finding {
 	changed := func(id string) bool {
 		a, b := before.side.Repo.Requirements[id], after.side.Repo.Requirements[id]
 		return b != nil && (a == nil || a.Log[len(a.Log)-1].ID != b.Log[len(b.Log)-1].ID)
 	}
 	var out []repo.Finding
 	for _, n := range after.ntcs {
-		if slices.ContainsFunc(n.IDs, changed) || changed(n.Target) {
+		shared := n.Code == "snapshot-name" && !slices.ContainsFunc(before.ntcs,
+			func(b repo.Finding) bool { return b.Message == n.Message })
+		if shared || slices.ContainsFunc(n.IDs, changed) || changed(n.Target) {
 			out = append(out, n)
 		}
 	}
-	return out
+	return append(out, affected(before.side.Repo, after.side.Repo)...)
 }
 
 // fetchPartners is the rest of the first step.
@@ -323,6 +330,27 @@ func (s *session) fetchPartners(ctx context.Context, remotes []repo.Remote) []re
 		}
 	}
 	return out
+}
+
+// keepSnapshotPartners gets the partner commits that the snapshots of the given
+// commits name. They may be of partners that are gone, or whose history has
+// been rewritten. What cannot be had is reported when a snapshot is read.
+func (s *session) keepSnapshotPartners(ctx context.Context, commits ...string) {
+	var remotes []repo.Remote
+	for _, commit := range commits {
+		snap, err := s.git.Tree(ctx, commit, repo.ConfigFile, repo.SnapshotsDir)
+		if err != nil {
+			continue
+		}
+		r, _, _, err := repo.Load(snap, nil)
+		if err != nil {
+			continue
+		}
+		for _, sn := range r.Snapshots {
+			remotes = append(remotes, sn.Remotes...)
+		}
+	}
+	s.store.Keep(ctx, remotes)
 }
 
 // remotesOf reads the partners a commit declares, ignoring everything else.

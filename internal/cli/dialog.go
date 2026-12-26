@@ -170,7 +170,7 @@ func differences(p *plan, c merge.Conflict) string {
 			for _, line := range lines {
 				if parsed, ok := repo.ParseLink(line); ok {
 					r := []*repo.Repository{p.mine.side.Repo, p.other.side.Repo}[i]
-					line = parsed.Type + " " + r.ShortAnchor(parsed.Target, parsed.Version)
+					line = parsed.Type + " " + r.ShortID(parsed.Target)
 				}
 				row(side, l.name, line)
 			}
@@ -451,7 +451,7 @@ func (d *deciding) validEdit(ctx context.Context, p *plan, id string,
 	if err != nil {
 		return err
 	}
-	snap := repo.Snapshot(res.Files)
+	snap := repo.Tree(res.Files)
 	snap[repo.AttributesFile] = p.mine.side.Files[repo.AttributesFile]
 	_, errs, _, err := repo.Load(snap, p.s.store.Resolver(ctx))
 	if err != nil {

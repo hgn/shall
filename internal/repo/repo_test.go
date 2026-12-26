@@ -1,6 +1,8 @@
 package repo
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"maps"
 	"os"
 	"regexp"
@@ -28,11 +30,11 @@ func appendix(t *testing.T) []string {
 	_, a, _ := strings.Cut(string(spec), "## Appendix A")
 	a, _, _ = strings.Cut(a, "## Appendix B")
 	var blocks []string
-	for _, m := range regexp.MustCompile("(?s)```[a-z]+\n(.*?)```").FindAllStringSubmatch(a, -1) {
+	for _, m := range regexp.MustCompile("(?s)```[a-z]*\n(.*?)```").FindAllStringSubmatch(a, -1) {
 		blocks = append(blocks, m[1])
 	}
-	if len(blocks) != 5 {
-		t.Fatalf("Appendix A has %d code blocks, want 5", len(blocks))
+	if len(blocks) != 8 {
+		t.Fatalf("Appendix A has %d code blocks, want 8", len(blocks))
 	}
 	return blocks
 }
@@ -44,9 +46,9 @@ const (
 )
 
 var entryIDs = []string{
-	"c429f0d0d3eab644271a58e644bb36bd4a2b0b75e9b970c58e92d46f2d4883a5",
-	"c1bd5cf54a0aac371c300fd2e0424251060f747d88cdb8d86ccda3407b9aaccb",
-	"653bf9d7e3e6b426b84e9d30a75bd9b2c7cb4d9cd6d96719d12b58c93e53bfd2",
+	"d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2",
+	"49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae",
+	"f2ddd6e9af311dcab8ab97ce392ba72ca35bb370cf3188b8b359a2e0b72d24f0",
 }
 
 func seal(t *testing.T, e Entry) Entry {
@@ -72,7 +74,7 @@ func simple(t *testing.T, id string, content map[string]any) *Requirement {
 	return r
 }
 
-func appendixSnapshot(t *testing.T) Snapshot {
+func appendixTree(t *testing.T) Tree {
 	t.Helper()
 	b := appendix(t)
 	config := Config{SpecVersion: SpecVersion, Groups: [][]string{{"gui"}, {"gui", "left"}},
@@ -80,7 +82,7 @@ func appendixSnapshot(t *testing.T) Snapshot {
 		Fields: map[string]Field{"x-team": {Type: "string", Default: ""}}}
 	target := simple(t, targetID,
 		map[string]any{"text": "The interface reacts without a noticeable delay."})
-	return Snapshot{
+	return Tree{
 		ConfigFile:                          EncodeConfig(&config),
 		RequirementPath(targetID):           EncodeRequirement(target),
 		RequirementPath(refiningID):         []byte(b[2]),
@@ -91,7 +93,7 @@ func appendixSnapshot(t *testing.T) Snapshot {
 	}
 }
 
-func load(t *testing.T, snap Snapshot) (*Repository, []Finding, []Finding) {
+func load(t *testing.T, snap Tree) (*Repository, []Finding, []Finding) {
 	t.Helper()
 	r, errs, notices, err := Load(snap, nil)
 	if err != nil {
@@ -109,7 +111,7 @@ func TestAppendixCanonicalJSON(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	r, _, _ := load(t, appendixSnapshot(t))
+	r, _, _ := load(t, appendixTree(t))
 	first := r.Requirements[refiningID].Log[0]
 
 	tests := []struct {
@@ -137,9 +139,68 @@ func TestAppendixCanonicalJSON(t *testing.T) {
 	}
 }
 
+// The hashes of the snapshot example are computed here from the blocks of the
+// specification alone, and then compared with what the implementation makes.
+func TestAppendixSnapshot(t *testing.T) {
+	t.Parallel()
+	b := appendix(t)
+	refs, meta, canonical := b[5], b[6], strings.TrimSuffix(b[7], "\n")
+	const (
+		id        = "27b062835fb24defd9d42e98f0c880625c7b32fbfea3bd2509db056b27e50a86"
+		refsSum   = "14f23825523c10d73c30f11ea6ed521546c7f2ea50aa5bda80551fe71631d7e2"
+		directory = "2027-01-16-27b06283"
+	)
+	sum := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+	if got := sum(refs); got != refsSum {
+		t.Errorf("hash of refs.txt = %s", got)
+	}
+	if got := sum(canonical); got != id {
+		t.Errorf("hash of the canonical JSON = %s", got)
+	}
+
+	tree := appendixTree(t)
+	r, _, _ := load(t, tree)
+	// The example leaves all but the one requirement out of consideration.
+	only := &Repository{Requirements: map[string]*Requirement{
+		refiningID: r.Requirements[refiningID]}}
+	if got := string(only.EncodeRefs()); got != refs {
+		t.Errorf("refs.txt\n got %q\nwant %q", got, refs)
+	}
+	s := &Snapshot{Name: "release-1.0", Description: "As delivered.",
+		Date:   time.Date(2027, 1, 16, 8, 0, 0, 0, time.UTC),
+		Author: "Hagen <hagen@example.org>"}
+	files, err := s.Seal([]byte(refs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := canon.Marshal(s.Table()); err != nil || string(got) != canonical {
+		t.Errorf("canonical JSON %v\n got %s\nwant %s", err, got, canonical)
+	}
+	if s.ID != id || s.Refs != refsSum || s.Dir != directory {
+		t.Errorf("id %s, refs %s, directory %s", s.ID, s.Refs, s.Dir)
+	}
+	path := SnapshotsDir + "/" + directory + "/"
+	if got := string(files[path+"meta.toml"]); got != meta {
+		t.Errorf("meta.toml\n got %q\nwant %q", got, meta)
+	}
+
+	// The files of the specification as they are pass the checks.
+	tree[path+"meta.toml"], tree[path+"refs.txt"] = []byte(meta), []byte(refs)
+	r, errs, _ := load(t, tree)
+	if len(errs) > 0 || len(r.Snapshots) != 1 {
+		t.Fatalf("errors %v, snapshots %v", errs, r.Snapshots)
+	}
+	then, missing := r.At(r.Snapshots[0], nil)
+	req := then.Requirements[refiningID]
+	if len(missing) > 0 || len(then.Requirements) != 1 || req.Version() != newVersion ||
+		req.Status != "active" {
+		t.Errorf("state %v %v", missing, then.Requirements)
+	}
+}
+
 func TestAppendixRepository(t *testing.T) {
 	t.Parallel()
-	snap := appendixSnapshot(t)
+	snap := appendixTree(t)
 	r, errs, notices := load(t, snap)
 	if len(errs) > 0 || len(notices) > 0 {
 		t.Fatalf("errors %v, notices %v", errs, notices)
@@ -203,14 +264,23 @@ func TestCheckFindsDamage(t *testing.T) {
 	t.Parallel()
 	file := RequirementPath(refiningID)
 	version := VersionPath(refiningID, oldVersion)
-	replace := func(path, old, new string) func(Snapshot) {
-		return func(s Snapshot) {
+	replace := func(path, old, new string) func(Tree) {
+		return func(s Tree) {
 			s[path] = []byte(strings.Replace(string(s[path]), old, new, 1))
+		}
+	}
+	b := appendix(t)
+	snapshot := func(change func(meta, refs *string)) func(Tree) {
+		return func(s Tree) {
+			refs, meta := b[5], b[6]
+			change(&meta, &refs)
+			s["snapshots/2027-01-16-27b06283/meta.toml"] = []byte(meta)
+			s["snapshots/2027-01-16-27b06283/refs.txt"] = []byte(refs)
 		}
 	}
 	tests := []struct {
 		name   string
-		damage func(Snapshot)
+		damage func(Tree)
 		want   []string
 	}{
 		{"old message changed", replace(file, "100 ms.", "90 ms."), []string{"log-hash"}},
@@ -220,39 +290,39 @@ func TestCheckFindsDamage(t *testing.T) {
 			[]string{"log-replay", "version-missing"}},
 		{"old version changed", replace(version, "100 ms", "10 ms"),
 			[]string{"version-hash", "version-missing"}},
-		{"old version removed", func(s Snapshot) { delete(s, version) },
+		{"old version removed", func(s Tree) { delete(s, version) },
 			[]string{"version-missing"}},
-		{"log entry removed", func(s Snapshot) {
+		{"log entry removed", func(s Tree) {
 			text := string(s[file])
-			start := strings.Index(text, "[[log]]\nid = \"c1bd")
-			end := strings.Index(text, "[[log]]\nid = \"653b")
+			start := strings.Index(text, "[[log]]\nid = \"4926")
+			end := strings.Index(text, "[[log]]\nid = \"f2dd")
 			s[file] = []byte(text[:start] + text[end:])
 		}, []string{"log-structure"}},
 		{"unknown key", replace(file, "status", "colour = \"red\"\nstatus"), []string{"format"}},
-		{"unknown file", func(s Snapshot) {
+		{"unknown file", func(s Tree) {
 			s["requirements/"+refiningID+"/notes.txt"] = []byte("x")
 		}, []string{"format"}},
 		{"string not normalized", replace(file, `x-team = "network"`, `x-team = " network"`),
 			[]string{"format"}},
 		{"label not declared", replace(ConfigFile, `"llr"`, ``), []string{"undeclared"}},
 		{"parent group not declared", replace(ConfigFile, `["gui"], `, ``), []string{"undeclared"}},
-		{"link removed twice", func(s Snapshot) {
+		{"link removed twice", func(s Tree) {
 			reseal(t, s, func(r *Requirement) {
-				gone := Link{Type: "replaces", Target: targetID, Version: targetVersion}.String()
+				gone := Link{Type: "replaces", Target: targetID}.String()
 				appendEntry(t, r, Entry{LinkRemove: []string{gone}})
 			})
 		}, []string{"log-replay"}},
-		{"link added twice", func(s Snapshot) {
+		{"link added twice", func(s Tree) {
 			reseal(t, s, func(r *Requirement) {
 				appendEntry(t, r, Entry{LinkAdd: []string{r.Links[0].String()}})
 			})
 		}, []string{"log-replay"}},
-		{"empty attachment list in set", func(s Snapshot) {
+		{"empty attachment list in set", func(s Tree) {
 			reseal(t, s, func(r *Requirement) {
 				appendEntry(t, r, Entry{Set: map[string]any{"attachment": []any{}}})
 			})
 		}, nil},
-		{"version file the log does not name", func(s Snapshot) {
+		{"version file the log does not name", func(s Tree) {
 			c := map[string]any{"text": "never used"}
 			h, err := canon.Hash(c)
 			if err != nil {
@@ -260,48 +330,88 @@ func TestCheckFindsDamage(t *testing.T) {
 			}
 			s[VersionPath(refiningID, h)] = EncodeContent(c)
 		}, []string{"format"}},
-		{"attachment file nobody names", func(s Snapshot) {
+		{"attachment file nobody names", func(s Tree) {
 			s[AttachmentPath(refiningID, FileHash([]byte("x")))] = []byte("x")
 		}, []string{"format"}},
-		{"attachment file changed", func(s Snapshot) {
+		{"attachment file changed", func(s Tree) {
 			s[AttachmentPath(refiningID, FileHash([]byte("x")))] = []byte("y")
 		}, []string{"attachment-hash", "format"}},
-		{"log cut off with its effects", func(s Snapshot) {
+		{"log cut off with its effects", func(s Tree) {
 			text := string(s[file])
-			start := strings.Index(text, "\n[[log]]\nid = \"653b")
+			start := strings.Index(text, "\n[[log]]\nid = \"f2dd")
 			text = text[:start]
 			text = strings.Replace(text, `status = "active"`, `status = "draft"`, 1)
 			s[file] = []byte(strings.Replace(text,
 				`rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."`,
 				`rationale = ""`, 1))
 		}, []string{"index"}},
-		{"index missing", func(s Snapshot) { delete(s, IndexFile) }, []string{"index"}},
-		{"index lacks a line", func(s Snapshot) {
+		{"index missing", func(s Tree) { delete(s, IndexFile) }, []string{"index"}},
+		{"index lacks a line", func(s Tree) {
 			_, rest, _ := strings.Cut(string(s[IndexFile]), "\n")
 			s[IndexFile] = []byte(rest)
 		}, []string{"index"}},
-		{"index without final LF", func(s Snapshot) {
+		{"index without final LF", func(s Tree) {
 			s[IndexFile] = s[IndexFile][:len(s[IndexFile])-1]
 		}, []string{"index"}},
-		{"index out of order", func(s Snapshot) {
+		{"index out of order", func(s Tree) {
 			lines := strings.SplitAfter(string(s[IndexFile]), "\n")
 			s[IndexFile] = []byte(lines[1] + lines[0])
 		}, []string{"index"}},
 		{"index with CR LF", replace(IndexFile, "\n", "\r\n"), []string{"index"}},
-		{"attributes missing", func(s Snapshot) { delete(s, AttributesFile) },
+		{"attributes missing", func(s Tree) { delete(s, AttributesFile) },
 			[]string{"gitattributes"}},
 		{"attributes without the line", replace(AttributesFile, "* -text", "*.png binary"),
 			[]string{"gitattributes"}},
-		{"target missing", func(s Snapshot) { delete(s, RequirementPath(targetID)) },
+		{"target missing", func(s Tree) { delete(s, RequirementPath(targetID)) },
 			[]string{"index", "link-target"}},
-		{"partner", func(s Snapshot) {
+		{"snapshot changed", snapshot(func(meta, refs *string) {
+			*meta = strings.Replace(*meta, "As delivered.", "As planned.", 1)
+		}), []string{"snapshot-hash"}},
+		{"refs.txt changed", snapshot(func(meta, refs *string) {
+			*refs = strings.Replace(*refs, "f2ddd6", "49269 3", 1)
+		}), []string{"format"}},
+		{"refs.txt names another entry", snapshot(func(meta, refs *string) {
+			*refs = strings.Replace(*refs, entryIDs[2], entryIDs[1], 1)
+		}), []string{"snapshot-hash"}},
+		{"snapshot names a missing entry", snapshot(func(meta, refs *string) {
+			*refs = strings.Replace(*refs, entryIDs[2], oldVersion, 1)
+		}), []string{"snapshot-hash", "snapshot-ref"}},
+		{"version of another entry", snapshot(func(meta, refs *string) {
+			*refs = strings.Replace(*refs, newVersion, oldVersion, 1)
+		}), []string{"snapshot-hash", "snapshot-ref"}},
+		{"snapshot of a missing requirement", snapshot(func(meta, refs *string) {
+			*refs = strings.Replace(*refs, refiningID, "00000000-0000-4000-8000-000000000000", 1)
+		}), []string{"snapshot-hash", "snapshot-ref"}},
+		{"snapshot without a name", snapshot(func(meta, refs *string) {
+			*meta = strings.Replace(*meta, "name = \"release-1.0\"\n", "", 1)
+		}), []string{"format"}},
+		{"snapshot name", snapshot(func(meta, refs *string) {
+			*meta = strings.Replace(*meta, "release-1.0", "Release 1", 1)
+		}), []string{"format"}},
+		{"snapshot with an unknown key", snapshot(func(meta, refs *string) {
+			*meta += "note = \"x\"\n"
+		}), []string{"format"}},
+		{"snapshot without refs.txt", func(s Tree) {
+			snapshot(func(meta, refs *string) {})(s)
+			delete(s, "snapshots/2027-01-16-27b06283/refs.txt")
+		}, []string{"format"}},
+		{"unknown file in snapshots", func(s Tree) { s["snapshots/notes.txt"] = []byte("x") },
+			[]string{"format"}},
+		{"snapshot in another directory", func(s Tree) {
+			snapshot(func(meta, refs *string) {})(s)
+			for _, f := range []string{"meta.toml", "refs.txt"} {
+				s["snapshots/2027-01-16-00000000/"+f] = s["snapshots/2027-01-16-27b06283/"+f]
+				delete(s, "snapshots/2027-01-16-27b06283/"+f)
+			}
+		}, []string{"snapshot-hash"}},
+		{"partner", func(s Tree) {
 			s[ConfigFile] = append(s[ConfigFile],
 				"\n[[remote]]\nname = \"r\"\nurl = \"u\"\ncommit = \"c\"\n"...)
 		}, []string{"remote-missing"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			snap := appendixSnapshot(t)
+			snap := appendixTree(t)
 			tt.damage(snap)
 			_, errs, _ := load(t, snap)
 			if got := codes(errs); !slices.Equal(got, tt.want) {
@@ -405,7 +515,7 @@ func appendEntry(t *testing.T, r *Requirement, e Entry) {
 	r.Log = append(r.Log, seal(t, e))
 }
 
-func reseal(t *testing.T, s Snapshot, change func(*Requirement)) {
+func reseal(t *testing.T, s Tree, change func(*Requirement)) {
 	t.Helper()
 	r, _, _ := load(t, s)
 	req := r.Requirements[refiningID]
@@ -433,7 +543,7 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	req.Attachments = nil
 	appendEntry(t, req, Entry{Set: map[string]any{"attachment": []any{}}})
 
-	snap := Snapshot{
+	snap := Tree{
 		ConfigFile:                       EncodeConfig(&Config{SpecVersion: SpecVersion}),
 		RequirementPath(targetID):        EncodeRequirement(req),
 		VersionPath(targetID, old):       EncodeContent(req.Versions[old]),
@@ -456,6 +566,17 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	if got := codes(errs); !slices.Equal(got, []string{"attachment-missing"}) {
 		t.Errorf("codes = %v", got)
 	}
+}
+
+func FuzzRefsForms(f *testing.F) {
+	f.Add(refiningID)
+	f.Add(newVersion)
+	f.Add("3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a86-")
+	f.Fuzz(func(t *testing.T, s string) {
+		if isUUID(s) != uuidPattern.MatchString(s) || isHash(s) != hashPattern.MatchString(s) {
+			t.Errorf("%q: the forms differ", s)
+		}
+	})
 }
 
 func TestAttributeRules(t *testing.T) {
@@ -494,7 +615,7 @@ func TestAttributeRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.line, func(t *testing.T) {
-			f := checkAttributes(Snapshot{AttributesFile: []byte("* -text\n" + tt.line + "\n")})
+			f := checkAttributes(Tree{AttributesFile: []byte("* -text\n" + tt.line + "\n")})
 			if (len(f) == 0) != tt.ok {
 				t.Errorf("findings %v, want ok = %v", f, tt.ok)
 			}

@@ -4,34 +4,117 @@
   "type": "object",
   "properties": {
     "from": {
-      "type": "object",
-      "properties": {
-        "anchor": {
-          "$ref": "common.json#/$defs/anchor"
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "$ref": "common.json#/$defs/anchor"
+            },
+            "content": {
+              "$ref": "common.json#/$defs/content"
+            }
+          },
+          "required": [
+            "anchor",
+            "content"
+          ]
         },
-        "content": {
-          "$ref": "common.json#/$defs/content"
+        {
+          "$ref": "common.json#/$defs/hash"
         }
-      },
-      "required": [
-        "anchor",
-        "content"
       ]
     },
     "to": {
-      "type": "object",
-      "properties": {
-        "anchor": {
-          "$ref": "common.json#/$defs/anchor"
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "$ref": "common.json#/$defs/anchor"
+            },
+            "content": {
+              "$ref": "common.json#/$defs/content"
+            }
+          },
+          "required": [
+            "anchor",
+            "content"
+          ]
         },
-        "content": {
-          "$ref": "common.json#/$defs/content"
+        {
+          "$ref": "common.json#/$defs/hash"
+        },
+        {
+          "type": "null"
         }
-      },
-      "required": [
-        "anchor",
-        "content"
       ]
+    },
+    "new": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/uuid"
+      },
+      "uniqueItems": true
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/uuid"
+      },
+      "uniqueItems": true
+    },
+    "changed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "common.json#/$defs/uuid"
+          },
+          "from": {
+            "$ref": "common.json#/$defs/hash"
+          },
+          "to": {
+            "$ref": "common.json#/$defs/hash"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "to",
+          "fields"
+        ]
+      }
+    },
+    "affected": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "common.json#/$defs/uuid"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/link"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "id",
+          "links"
+        ]
+      }
     },
     "notices": {
       "$ref": "common.json#/$defs/findings"
@@ -46,5 +129,43 @@
   "required": [
     "from",
     "to"
+  ],
+  "oneOf": [
+    {
+      "description": "Two anchors.",
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "new"
+            ]
+          },
+          {
+            "required": [
+              "missing"
+            ]
+          },
+          {
+            "required": [
+              "changed"
+            ]
+          },
+          {
+            "required": [
+              "affected"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Snapshots, to is null for the current state.",
+      "required": [
+        "new",
+        "missing",
+        "changed",
+        "affected"
+      ]
+    }
   ]
 }

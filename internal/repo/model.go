@@ -21,10 +21,13 @@ const (
 	RequirementsDir = "requirements"
 	requirementFile = "requirement.toml"
 	versionsDir     = "versions"
+	SnapshotsDir    = "snapshots"
+	metaFile        = "meta.toml"
+	refsFile        = "refs.txt"
 )
 
 // Files are the paths of everything the format consists of.
-var Files = []string{ConfigFile, IndexFile, AttributesFile, RequirementsDir}
+var Files = []string{ConfigFile, IndexFile, AttributesFile, RequirementsDir, SnapshotsDir}
 
 // DateFormat is the form of a log date inside the hash.
 const DateFormat = "2006-01-02T15:04:05Z"
@@ -67,18 +70,14 @@ func (c *Config) HasGroup(path []string) bool {
 	return slices.ContainsFunc(c.Groups, func(g []string) bool { return slices.Equal(g, path) })
 }
 
-// Link is a typed reference to one version of another requirement.
+// Link is a typed reference to another requirement.
 type Link struct {
-	Type    string
-	Target  string // requirement ID
-	Version string
+	Type   string
+	Target string // requirement ID
 }
 
-// Anchor returns "<uuid>:<version>" of the target.
-func (l Link) Anchor() string { return l.Target + ":" + l.Version }
-
 // String returns the form used in link-add and link-remove.
-func (l Link) String() string { return l.Type + " " + l.Anchor() }
+func (l Link) String() string { return l.Type + " " + l.Target }
 
 // Entry is one log entry.
 type Entry struct {
@@ -159,6 +158,9 @@ func (r *Requirement) Version() string {
 	return h
 }
 
+// Ended reports whether the requirement no longer applies.
+func (r *Requirement) Ended() bool { return r.Status == "rejected" || r.Status == "retired" }
+
 // Anchor returns the anchor of the current content.
 func (r *Requirement) Anchor() string { return r.ID + ":" + r.Version() }
 
@@ -204,13 +206,15 @@ func (r *Requirement) Clone() *Requirement {
 	return &c
 }
 
-// Repository is a parsed snapshot.
+// Repository is a parsed tree of files.
 type Repository struct {
 	Config       Config
 	Requirements map[string]*Requirement
 	// Foreign holds the requirements that only partners have. They are
 	// read-only.
 	Foreign map[string]*Foreign
+	// Snapshots are those that can be read, the newest first.
+	Snapshots []*Snapshot
 	// incomplete is set if a partner is missing, so that an unknown link target
 	// may well exist.
 	incomplete bool

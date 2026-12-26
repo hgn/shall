@@ -24,27 +24,28 @@ func TestFilterExamples(t *testing.T) {
 	orphan, _ := s.new("orphan", "--labels", "llr")
 	s.ok("link", child, "refines", early, "-m", "m")
 	s.ok("link", orphan, "depends-on", parent, "-m", "m")
-	// The link of orphan now has to be looked at.
+	// parent counts as changed since December.
 	s.ok("modify", parent, "--text", "parent, changed", "-m", "m")
 
 	all := []string{early, parent, child, orphan}
 	for expression, want := range map[string][]string{
-		`req.status == "active" && "hlr" in req.labels`:                    {early},
-		`"llr" in req.labels && !req.links.exists(l, l.type == "refines")`: {orphan},
-		`req.links.exists(l, l.state == "unresolved")`:                     {orphan},
-		`req.modified >= "2026-12-01"`:                                     {parent, child, orphan},
-		`req.content.formal == ""`:                                         {early, parent, orphan},
+		`req.status == "active" && "hlr" in req.labels`:                        {early},
+		`"llr" in req.labels && !req.links.exists(l, l.type == "refines")`:     {orphan},
+		`req.links.exists(l, l.target == "` + parent + `")`:                    {orphan},
+		`"hlr" in req.labels && !req.backlinks.exists(l, l.type == "refines")`: {parent},
+		`req.modified >= "2026-12-01"`:                                         {parent, child, orphan},
+		`req.content.formal == ""`:                                             {early, parent, orphan},
 
 		`timestamp(req.modified) < timestamp("2026-12-01T00:00:00Z")`:      {early},
-		`req.backlinks.exists(b, b.source != "" && b.state == "current")`:  {early},
+		`req.backlinks.exists(b, b.source == "` + child + `")`:             {early},
 		`req.backlinks.exists(b, b.type == "depends-on")`:                  {parent},
 		`req.links.size() == 0 && req.backlinks.size() == 0`:               {},
 		`has(req.content.formal) && "formal-language" in req.content`:      all,
 		`req.content.attachment == [] && req.attachment == []`:             all,
 		`req.rationale == "" && req.group == []`:                           all,
 		`req.content["formal-language"] == "cel"`:                          {child},
-		`req.links.exists(l, l.target.startsWith("` + early + `:"))`:       {child},
-		`req.links.all(l, l.state == "current") && "llr" in req.labels`:    {child},
+		`req.links.exists(l, l.target == "` + early + `")`:                 {child},
+		`req.links.all(l, l.type == "refines") && "llr" in req.labels`:     {child},
 		`req.version.size() == 64 && req.id.size() == 36 && false || true`: all,
 	} {
 		ids, _ := listedIDs(t, s, "--filter", expression)

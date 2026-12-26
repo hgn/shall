@@ -65,7 +65,8 @@ func TestRemote(t *testing.T) {
 		t.Errorf("notices %+v", r.Notices)
 	}
 	s.ok("remote", "update", "router")
-	if _, n := codes(s.json(ExitOK, "check")); !slices.Equal(n, []string{"unresolved"}) {
+	// A link means the current state of its target, so there is nothing to tell.
+	if _, n := codes(s.json(ExitOK, "check")); len(n) != 0 {
 		t.Errorf("notices %v", n)
 	}
 	s.ok("check", "--history") // the old commit of the partner is still there
@@ -197,12 +198,10 @@ new --text "a new one"
 		"modify " + a + " --status retired\nfrob":                       "line 2",
 		"modify " + a + " --status retired -m x":                        "takes no -m",
 		"modify " + a + " --status retired\nmodify zzzz --status draft": "line 2",
-		"new --text 'open":               "not closed",
-		"group add x":                    "is not new, modify",
-		"modify " + a + " --rationale -": "only be read once",
-		// The link would point to a version no log entry has.
-		"modify " + a + " --text t1\nlink " + b + " depends-on " + a + "\nmodify " + a +
-			" --text t2": "link-target",
+		"new --text 'open":                         "not closed",
+		"group add x":                              "is not new, modify",
+		"modify " + a + " --rationale -":           "only be read once",
+		"link " + b + " depends-on " + a + ":0000": "is an anchor",
 	} {
 		s.stdin = input
 		s.fails(want, "plumbing", "apply", "-m", "m")

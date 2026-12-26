@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"shall/internal/gitx"
 	"shall/internal/partner"
 	"shall/internal/repo"
 )
@@ -19,15 +20,11 @@ import (
 type linkView struct {
 	Type   string `json:"type"`
 	Target string `json:"target"`
-	State  string `json:"state"`
-
-	link repo.Link
 }
 
 type backlinkView struct {
 	Type   string `json:"type"`
 	Source string `json:"source"`
-	State  string `json:"state"`
 }
 
 type attachmentView struct {
@@ -140,7 +137,8 @@ func (in *invocation) showAttachment(req *repo.Requirement, content map[string]a
 }
 
 func runShow(ctx context.Context, in *invocation) (*result, error) {
-	const form = "show <id or anchor> [--full] [--log] [--versions] | --attachment <name>"
+	const form = "show <id or anchor> [--full] [--log] [--versions] | --attachment <name>\n" +
+		"       shall show <id> --snapshot <snapshot> [--full | --attachment <name>]"
 	if err := in.wantArgs(1, 1, form); err != nil {
 		return nil, err
 	}
@@ -148,12 +146,36 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	if wantAttachment && (in.has("--full") || in.has("--log") || in.has("--versions")) {
 		return nil, failf("usage: shall %s", form)
 	}
+	at, atSnapshot := in.flag("--snapshot")
+	if atSnapshot && (in.has("--log") || in.has("--versions") ||
+		strings.Contains(in.args[0], ":")) {
+		return nil, failf("usage: shall %s", form)
+	}
 	r, errs, err := in.load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	req, version, err := resolve(r, errs, in.args[0])
-	if err != nil {
+	var req *repo.Requirement
+	var version string
+	var snapshot *repo.Snapshot
+	if atSnapshot {
+		if snapshot, err = findSnapshot(r, at); err != nil {
+			return nil, err
+		}
+		then, err := in.at(ctx, repository{r, errs}, snapshot)
+		if err != nil {
+			return nil, err
+		}
+		r, errs = then.r, then.errs
+		id, err := repo.MatchID(in.args[0], r.AllIDs())
+		if err != nil {
+			return nil, &failure{message: err.Error(), errors: errs}
+		}
+		if req = r.Lookup(id); req == nil {
+			return nil, &failure{message: fmt.Sprintf("%s did not exist at the snapshot %s",
+				r.ShortID(id), snapshot.Name), errors: errs}
+		}
+	} else if req, version, err = resolve(r, errs, in.args[0]); err != nil {
 		return nil, err
 	}
 	in.concern(errs, req.ID)
@@ -175,10 +197,11 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	o := requirementObject(r, req, version, content, shape{
 		full: in.has("--full"), log: in.has("--log"), versions: in.has("--versions")})
 	g := newGraph(r)
-	out := g.links(req)
-	back := g.backlinks(req.ID)
 
 	res.printf("%s  %s\n", r.ShortAnchor(req.ID, version), req.Status)
+	if snapshot != nil {
+		res.printf("at snapshot %s  %s\n", snapshot.Name, snapshot.Dir)
+	}
 	res.printf("modified: %s\n", modified(req, repo.TextDate))
 	if r.Requirements[req.ID] == nil {
 		res.printf("from partner %s, read-only\n", r.Foreign[req.ID].Partner)
@@ -207,12 +230,11 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	if req.Rationale != "" {
 		indent(res, "rationale", req.Rationale)
 	}
-	for _, l := range out {
-		res.printf("link: %s %s  %s\n", l.Type,
-			r.ShortAnchor(l.link.Target, l.link.Version), l.State)
+	for _, l := range g.links(req) {
+		res.printf("link: %s %s\n", l.Type, r.ShortID(l.Target))
 	}
-	for _, b := range back {
-		res.printf("backlink: %s by %s  %s\n", b.Type, r.ShortID(b.Source), b.State)
+	for _, b := range g.backlinks(req.ID) {
+		res.printf("backlink: %s by %s\n", b.Type, r.ShortID(b.Source))
 	}
 
 	if in.has("--log") {
@@ -230,11 +252,12 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 			}
 		}
 	}
+	// A state from a snapshot comes without its log and older versions.
 	var hints []string
-	if !in.has("--log") {
+	if !in.has("--log") && !atSnapshot {
 		hints = append(hints, plural(len(req.Log), "log entry", "log entries")+" (--log)")
 	}
-	if !in.has("--versions") && older > 0 {
+	if !in.has("--versions") && older > 0 && !atSnapshot {
 		hints = append(hints, plural(older, "other version", "other versions")+" (--versions)")
 	}
 	if len(views(req, req.Attachments))+len(repo.ContentAttachments(content)) > 0 {
@@ -245,10 +268,13 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	}
 	res.json["requirement"] = o
 	res.json["current"] = !old
-	if n := viewAttachments(r, req, content, req.ID+":"+version); n != nil {
+	anchor, short, from := req.ID+":"+version, r.ShortAnchor(req.ID, version), ""
+	if snapshot != nil {
+		anchor, short, from = req.ID, r.ShortID(req.ID), snapshot.Dir
+	}
+	if n := viewAttachments(r, req, content, anchor, from); n != nil {
 		res.json["notices"] = []repo.Finding{*n}
-		short := viewAttachments(r, req, content, r.ShortAnchor(req.ID, version))
-		res.printf("notice: %s\n", short.Message)
+		res.printf("notice: %s\n", viewAttachments(r, req, content, short, from).Message)
 	}
 	return res, nil
 }
@@ -292,19 +318,27 @@ func printEntry(res *result, r *repo.Repository, id string, e repo.Entry) {
 		for _, s := range pair.links {
 			if l, ok := repo.ParseLink(s); ok {
 				res.printf("        link %s %s %s\n", pair.sign, l.Type,
-					r.ShortAnchor(l.Target, l.Version))
+					r.ShortID(l.Target))
 			}
 		}
 	}
 }
 
 func runDiff(ctx context.Context, in *invocation) (*result, error) {
-	if err := in.wantArgs(2, 2, "diff <anchor> <anchor>"); err != nil {
+	const form = "diff <anchor> <anchor> | diff <snapshot> [<snapshot>]"
+	if err := in.wantArgs(1, 2, form); err != nil {
 		return nil, err
 	}
 	r, errs, err := in.load(ctx)
 	if err != nil {
 		return nil, err
+	}
+	snapshots, err := comparesSnapshots(r, in.args)
+	if err != nil {
+		return nil, err
+	}
+	if snapshots {
+		return in.diffSnapshots(ctx, repository{r, errs}, in.args)
 	}
 	res := newResult()
 	var ids []string
@@ -364,6 +398,33 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 		res.printf("the content is identical\n")
 	}
 	return res, nil
+}
+
+// comparesSnapshots tells the two forms of diff apart. A complete name of a
+// snapshot takes precedence, then two requirements, then IDs of snapshots.
+func comparesSnapshots(r *repo.Repository, args []string) (bool, error) {
+	if len(args) == 1 {
+		if strings.Contains(args[0], ":") {
+			return false, failf("diff needs two anchors, or snapshots")
+		}
+		return true, nil
+	}
+	requirements, snapshots := 0, 0
+	for _, a := range args {
+		if strings.Contains(a, ":") {
+			return false, nil
+		}
+		if s, err := namedSnapshot(r, a); s != nil || err != nil {
+			return true, err
+		}
+		if _, err := r.ResolveID(a); err == nil {
+			requirements++
+		}
+		if _, err := findSnapshot(r, a); err == nil {
+			snapshots++
+		}
+	}
+	return requirements < len(args) && snapshots > 0, nil
 }
 
 func runCheck(ctx context.Context, in *invocation) (*result, error) {
@@ -430,6 +491,51 @@ func unreadable(r *repo.Repository, errs []repo.Finding, prefix string) []string
 	return out
 }
 
+// against reads the state anchors are compared with: a snapshot, a commit or a
+// branch. The second result from the end is its ID.
+func (in *invocation) against(ctx context.Context, git gitx.Repo, rev string, given bool) (
+	*repo.Repository, []repo.Finding, string, error,
+) {
+	var s *repo.Snapshot
+	var now repository
+	if given {
+		var err error
+		if now.r, now.errs, err = in.load(ctx); err != nil {
+			return nil, nil, "", err
+		}
+		if s, err = namedSnapshot(now.r, rev); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	var commit string
+	if s == nil {
+		var err error
+		if commit, err = git.Resolve(ctx, rev); err != nil {
+			// A shortened ID of a snapshot comes after what Git knows.
+			if !given {
+				return nil, nil, "", err
+			}
+			if s, _ = findSnapshot(now.r, rev); s == nil {
+				return nil, nil, "", err
+			}
+		}
+	}
+	if s != nil {
+		then, err := in.at(ctx, now, s)
+		return then.r, then.errs, s.ID, err
+	}
+	snap, err := git.Tree(ctx, commit, repo.Files...)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	store, err := partner.Open(ctx, git)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	r, errs, _, err := repo.Load(snap, store.Resolver(ctx))
+	return r, errs, commit, err
+}
+
 // judge compares one anchor with a state. The second result is the form for text
 // output.
 func judge(r *repo.Repository, anchor string) (*outdatedView, string, error) {
@@ -469,7 +575,8 @@ func judge(r *repo.Repository, anchor string) (*outdatedView, string, error) {
 }
 
 func runOutdated(ctx context.Context, in *invocation) (*result, error) {
-	if err := in.wantArgs(1, -1, "outdated [--against <commit or branch>] <anchor>..."); err != nil {
+	const form = "outdated [--against <snapshot, commit or branch>] <anchor>..."
+	if err := in.wantArgs(1, -1, form); err != nil {
 		return nil, err
 	}
 	var anchors []string
@@ -491,19 +598,7 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 	if !ok {
 		rev = "HEAD"
 	}
-	commit, err := git.Resolve(ctx, rev)
-	if err != nil {
-		return nil, err
-	}
-	snap, err := git.Tree(ctx, commit, repo.Files...)
-	if err != nil {
-		return nil, err
-	}
-	store, err := partner.Open(ctx, git)
-	if err != nil {
-		return nil, err
-	}
-	r, errs, _, err := repo.Load(snap, store.Resolver(ctx))
+	r, errs, compared, err := in.against(ctx, git, rev, ok)
 	if err != nil {
 		return nil, err
 	}
@@ -552,7 +647,7 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 	}
 	in.concern(errs, ids...)
 	res.printf("%d of %d current, not listed\n", current, len(anchors))
-	res.json["compared-with"] = commit
+	res.json["compared-with"] = compared
 	res.json["current"] = current
 	res.json["outdated"] = list
 	return res, nil

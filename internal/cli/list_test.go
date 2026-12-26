@@ -351,15 +351,18 @@ func TestShortFormsInMessagesAndDialog(t *testing.T) {
 	})
 	s := tm.a
 	s.ok("modify", c, "--text", "c2", "-m", "m")
-	// One notice names c, which is unique with 8 characters. In the same output
-	// as one that needs 10, it is as long.
+	// The notice about c names a, which needs 10 characters.
 	r := s.json(ExitOK, "modify", a, "--text", "a2", "-m", "m")
-	if len(r.Notices) == 0 || !strings.Contains(r.Notices[0].Message, "refines "+a[:10]+":") {
+	if len(r.Notices) == 0 || !strings.Contains(r.Notices[0].Message, "refines "+a[:10]) {
 		t.Errorf("%+v", r.Notices)
 	}
+	s.ok("modify", a, "--status", "retired", "-m", "m")
 	r = s.json(ExitOK, "check")
+	if len(r.Notices) == 0 {
+		t.Error("no notices")
+	}
 	for _, n := range r.Notices {
-		if !regexp.MustCompile(`^refines [0-9a-f-]{10}:[0-9a-f]{4}, now [0-9a-f-]{10}:[0-9a-f]{4}$`).
+		if !regexp.MustCompile(`^refines [0-9a-f-]{10}, which is retired$`).
 			MatchString(n.Message) || strings.ContainsRune(n.Message, 0) {
 			t.Errorf("%q", n.Message)
 		}
@@ -376,7 +379,7 @@ func TestShortFormsInMessagesAndDialog(t *testing.T) {
 	}
 	s.ok("sync")
 	code, out := tm.b.terminal(&typist{answers: []string{"q"}})
-	if code != ExitFindings || !strings.Contains(out, ": "+twin[:10]+"\n") ||
+	if code != ExitFindings || !strings.Contains(out, ": "+min(twin, c)[:10]+"\n") ||
 		strings.ContainsRune(out, 0) {
 		t.Errorf("%d %q", code, out)
 	}

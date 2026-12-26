@@ -14,6 +14,13 @@
       "minimum": 0,
       "description": "Matching requirements left out because they are rejected or retired."
     },
+    "snapshots": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/snapshot"
+      },
+      "description": "Only if they are listed."
+    },
     "notices": {
       "$ref": "common.json#/$defs/findings"
     },

@@ -353,6 +353,7 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 		remotes = append(slices.Clone(remotes), more...)
 	}
 	notices := s.fetchPartners(ctx, remotes)
+	s.keepSnapshotPartners(ctx, head, theirs)
 
 	p, err := s.prepare(ctx, head, theirs, "at the origin")
 	if err != nil {
@@ -521,7 +522,7 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 	res.json["received"], res.json["sent"] = received, sent
 	res.printf("received %d, sent %d\n", received, sent)
 	if target != head {
-		notices = append(notices, linkNotices(p.mine, merged)...)
+		notices = append(notices, changeNotices(p.mine, merged)...)
 	}
 	addNotices(res, merged.side.Repo, unique(notices))
 	return next{result: res}, nil

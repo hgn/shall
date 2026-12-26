@@ -9,11 +9,6 @@ import (
 	"shall/internal/repo"
 )
 
-// ended reports whether a requirement no longer applies.
-func ended(req *repo.Requirement) bool {
-	return req.Status == "rejected" || req.Status == "retired"
-}
-
 // byGroup orders each group before its subgroups and those without a group
 // last, then by ID.
 func byGroup(a, b *repo.Requirement) int {
@@ -28,7 +23,8 @@ func byGroup(a, b *repo.Requirement) int {
 }
 
 func runList(ctx context.Context, in *invocation) (*result, error) {
-	const form = "list [--filter <expr>] [--group <group>] [--labels <labels>] [--all] [--full]"
+	const form = "list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>]" +
+		" [--all] [--full]"
 	if err := in.wantArgs(0, 0, form); err != nil {
 		return nil, err
 	}
@@ -43,10 +39,32 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Declarations are not part of a snapshot, so what it uses counts too.
+	usedGroups, usedLabels := map[string]bool{}, map[string]bool{}
+	at, atSnapshot := in.flag("--snapshot")
+	if atSnapshot {
+		s, err := findSnapshot(r, at)
+		if err != nil {
+			return nil, err
+		}
+		then, err := in.at(ctx, repository{r, errs}, s)
+		if err != nil {
+			return nil, err
+		}
+		r, errs = then.r, then.errs
+		for _, req := range r.Requirements {
+			for n := range req.Group {
+				usedGroups[repo.JoinGroup(req.Group[:n+1])] = true
+			}
+			for _, l := range req.Labels {
+				usedLabels[l] = true
+			}
+		}
+	}
 	var group []string
 	if g, ok := in.flag("--group"); ok {
 		group = strings.Split(g, ":")
-		if !r.Config.HasGroup(group) {
+		if !r.Config.HasGroup(group) && !usedGroups[g] {
 			return nil, failf("group %q is not declared", g)
 		}
 	}
@@ -54,7 +72,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	if l, ok := in.flag("--labels"); ok {
 		for _, label := range strings.Split(l, ",") {
 			label = strings.TrimSpace(label)
-			if !slices.Contains(r.Config.Labels, label) {
+			if !slices.Contains(declaredOr(r.Config.Labels, usedLabels), label) {
 				return nil, failf("label %q is not declared", label)
 			}
 			labels = append(labels, label)
@@ -83,7 +101,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 			}
 		}
 		ids = append(ids, id)
-		if ended(req) && !in.has("--all") {
+		if req.Ended() && !in.has("--all") {
 			left++
 			continue
 		}
@@ -112,6 +130,13 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 		}
 	}
 	in.concern(errs, ids...)
+	var snapshots [][]string
+	_, filtered := in.flag("--filter")
+	_, grouped := in.flag("--group")
+	_, labelled := in.flag("--labels")
+	if in.has("--all") && !atSnapshot && !filtered && !grouped && !labelled {
+		res.json["snapshots"], snapshots = snapshotRows(r)
+	}
 	res.json["requirements"] = list
 	res.json["ended"] = left
 	total := tableWidth
@@ -128,5 +153,9 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	}
 	res.printf("%s%s\n", table(rows, total, repo.Expander(texts...)),
 		plural(len(matching), "requirement", "requirements"))
+	if snapshots != nil {
+		res.printf("\n%s%s\n", table(snapshots, total, repo.Expander()),
+			plural(len(snapshots)-1, "snapshot", "snapshots"))
+	}
 	return res, nil
 }

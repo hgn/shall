@@ -24,33 +24,16 @@ type shape struct {
 // graph knows the links of a repository in both directions. Building it once
 // keeps a list of all requirements from taking quadratic time.
 type graph struct {
-	r        *repo.Repository
-	versions map[string]string // the current ones, which have to be computed
-	back     map[string][]backlinkView
+	r    *repo.Repository
+	back map[string][]backlinkView
 }
 
-func newGraph(r *repo.Repository) *graph {
-	return &graph{r: r, versions: map[string]string{}}
-}
-
-func (g *graph) state(l repo.Link) string {
-	v, ok := g.versions[l.Target]
-	if !ok {
-		if t := g.r.Lookup(l.Target); t != nil {
-			v = t.Version()
-		}
-		g.versions[l.Target] = v
-	}
-	if v != "" && v == l.Version {
-		return "current"
-	}
-	return "unresolved"
-}
+func newGraph(r *repo.Repository) *graph { return &graph{r: r} }
 
 func (g *graph) links(req *repo.Requirement) []linkView {
 	out := []linkView{}
-	for _, l := range req.Links {
-		out = append(out, linkView{Type: l.Type, Target: l.Anchor(), State: g.state(l), link: l})
+	for _, l := range repo.SortLinks(req.Links) {
+		out = append(out, linkView{Type: l.Type, Target: l.Target})
 	}
 	return out
 }
@@ -59,9 +42,14 @@ func (g *graph) backlinks(id string) []backlinkView {
 	if g.back == nil {
 		g.back = map[string][]backlinkView{}
 		for _, source := range g.r.AllIDs() {
-			for _, l := range g.r.Lookup(source).Links {
+			// A snapshot lacks what did not exist yet.
+			req := g.r.Lookup(source)
+			if req == nil {
+				continue
+			}
+			for _, l := range repo.SortLinks(req.Links) {
 				g.back[l.Target] = append(g.back[l.Target],
-					backlinkView{Type: l.Type, Source: source, State: g.state(l)})
+					backlinkView{Type: l.Type, Source: source})
 			}
 		}
 	}
@@ -184,9 +172,15 @@ func attachmentFile(prefix string, a repo.Attachment) string {
 }
 
 // viewAttachments asks to look at the attachments of the shown version, nil if
-// there are none. anchor is how the commands name the requirement.
+// there are none. anchor is how the commands name the requirement, snapshot the
+// directory of the snapshot it is shown from, if any.
 func viewAttachments(r *repo.Repository, req *repo.Requirement, content map[string]any,
-	anchor string) *repo.Finding {
+	anchor, snapshot string) *repo.Finding {
+
+	target := shellWord(anchor)
+	if snapshot != "" {
+		target += " --snapshot " + shellWord(snapshot)
+	}
 
 	// show --attachment takes the first of a name, so list each name once.
 	var lines []string
@@ -197,7 +191,7 @@ func viewAttachments(r *repo.Repository, req *repo.Requirement, content map[stri
 		}
 		seen[a.Name] = true
 		lines = append(lines, fmt.Sprintf("%s (%s): shall show %s --attachment %s > %s",
-			a.Name, a.Type, shellWord(anchor), shellWord(a.Name),
+			a.Name, a.Type, target, shellWord(a.Name),
 			shellWord(attachmentFile(r.ShortID(req.ID), a))))
 	}
 	if len(lines) == 0 {

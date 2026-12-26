@@ -92,6 +92,13 @@ func listed(items []string) string {
 
 // describeLost names what a state lacks compared with another one.
 func describeLost(h *history.History, l history.Lost) string {
+	if len(l.Snapshots) > 0 {
+		what := "snapshot " + l.Snapshots[0] + " is"
+		if len(l.Snapshots) > 1 {
+			what = "snapshots " + listed(l.Snapshots) + " are"
+		}
+		return what + " missing or changed"
+	}
 	among := slices.Concat(l.Entries, h.Entries(l.ID))
 	short := make([]string, len(l.Entries))
 	for i, e := range l.Entries {
@@ -138,7 +145,7 @@ func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 			}
 			commits = append(commits, markCommit(ctx, git, c.ID))
 			for _, l := range c.Lost {
-				if !slices.Contains(ids, l.ID) {
+				if l.ID != "" && !slices.Contains(ids, l.ID) {
 					ids = append(ids, l.ID)
 				}
 			}

@@ -29,7 +29,7 @@ func (r *Repository) Heads() map[string]string {
 
 // checkIndex compares shall.index with the requirements. A requirement whose
 // files cannot be read still exists, so the snapshot decides that.
-func (r *Repository) checkIndex(snap Snapshot) []Finding {
+func (r *Repository) checkIndex(snap Tree) []Finding {
 	var out []Finding
 	add := func(id, format string, args ...any) {
 		out = append(out, finding("index", fmt.Sprintf(format, args...), id))

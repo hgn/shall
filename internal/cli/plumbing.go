@@ -31,13 +31,6 @@ type batch struct {
 	order   []string
 	before  map[string]*repo.Requirement
 	created []*repo.Requirement
-	// overtaken lists the links whose target version a later operation replaced.
-	overtaken []linkFrom
-}
-
-type linkFrom struct {
-	source string
-	link   repo.Link
 }
 
 // put records a change without a log entry. Later operations see it in r, new
@@ -52,56 +45,12 @@ func (b *batch) put(r *repo.Repository, old, cur *repo.Requirement) {
 		b.order = append(b.order, cur.ID)
 	}
 	r.Requirements[cur.ID] = cur
-	if v := old.Version(); v != cur.Version() {
-		b.added(r, func(source string, l repo.Link) {
-			if l.Target == cur.ID && l.Version == v {
-				b.overtaken = append(b.overtaken, linkFrom{source, l})
-			}
-		})
-	}
-}
-
-// added calls f for every link that the batch added.
-func (b *batch) added(r *repo.Repository, f func(source string, l repo.Link)) {
-	var sources []*repo.Requirement
-	for _, id := range b.order {
-		sources = append(sources, r.Requirements[id])
-	}
-	for _, req := range append(sources, b.created...) {
-		var before []repo.Link
-		if old := b.before[req.ID]; old != nil {
-			before = old.Links
-		}
-		for _, l := range req.Links {
-			if !slices.Contains(before, l) {
-				f(req.ID, l)
-			}
-		}
-	}
-}
-
-// checkLinks refuses a link to a version that a later operation replaced.
-func (b *batch) checkLinks(r *repo.Repository) error {
-	var found error
-	b.added(r, func(source string, l repo.Link) {
-		if found == nil && slices.Contains(b.overtaken, linkFrom{source, l}) &&
-			r.Lookup(l.Target).Version() != l.Version {
-			found = &failure{message: "nothing was changed", errors: []repo.Finding{
-				repo.NewFinding("link-target", fmt.Sprintf("%s links %s to a version of %s "+
-					"that a later operation replaces", r.ShortID(source), l.Type,
-					r.ShortID(l.Target)), source)}}
-		}
-	})
-	return found
 }
 
 // flush writes the log entries for everything the batch changed.
 func (m *mutation) flush() error {
 	b := m.batch
 	m.batch = nil
-	if err := b.checkLinks(m.repo); err != nil {
-		return err
-	}
 	for _, id := range b.order {
 		if err := m.put(b.before[id], m.repo.Requirements[id]); err != nil {
 			return err
@@ -416,7 +365,7 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 		return nil, err
 	}
 	res.printf("merged %s\n", in.args[0])
-	addNotices(res, merged.side.Repo, unique(append(notices, linkNotices(p.mine, merged)...)))
+	addNotices(res, merged.side.Repo, unique(append(notices, changeNotices(p.mine, merged)...)))
 	return res, nil
 }
 
@@ -461,6 +410,8 @@ func runFetch(ctx context.Context, in *invocation) (*result, error) {
 		remotes = append(remotes, more...)
 	}
 	notices := s.fetchPartners(ctx, remotes)
+	s.keepSnapshotPartners(ctx,
+		append([]string{"HEAD"}, slices.Sorted(maps.Values(f.incoming))...)...)
 	if len(f.rewritten) > 0 {
 		return nil, rewrittenError(f.rewritten)
 	}

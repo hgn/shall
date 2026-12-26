@@ -19,6 +19,8 @@ var samplePaths = []string{
 	RequirementPath("00000000-0000-4000-8000-000000000000"),
 	VersionPath("00000000-0000-4000-8000-000000000000", strings.Repeat("0", 64)),
 	AttachmentPath("00000000-0000-4000-8000-000000000000", strings.Repeat("0", 64)),
+	SnapshotsDir + "/2000-01-01-00000000/" + metaFile,
+	SnapshotsDir + "/2000-01-01-00000000/" + refsFile,
 }
 
 // HasAttributesLine reports whether data contains the required line.
@@ -30,7 +32,7 @@ func HasAttributesLine(data []byte) bool {
 
 // checkAttributes applies the rules of section 2. It only looks at the file of
 // the repository, so that the result does not depend on the user's setup.
-func checkAttributes(snap Snapshot) []Finding {
+func checkAttributes(snap Tree) []Finding {
 	var out []Finding
 	add := func(format string, args ...any) {
 		out = append(out, finding("gitattributes",
