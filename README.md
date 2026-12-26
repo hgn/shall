@@ -253,8 +253,8 @@ Requirements live in a **dedicated Git repository** with a fixed layout.
 - `shall.index` lists every requirement with its latest log entry. A requirement that was deleted,
   or a log that was cut off, is noticed immediately.
 - A commit names the state of all requirements together. No other label is needed.
-- Branches and worktrees allow parallel work. If two branches change the same requirement, the merge
-  conflict is intended: someone has to decide, and the decision goes into the log.
+- Every copy can be changed independently, and `shall sync` brings the copies together. Only if two
+  copies changed the same requirement, someone has to decide, and the decision goes into the log.
 - A project that uses the requirements records the commit it relies on, in a small file or by
   including the repository as a Git submodule. It moves to a newer state only on purpose.
 
@@ -316,9 +316,9 @@ People and agents read and write requirements only through `shall`, neither thro
 through Git. This keeps the context of agents small and the data consistent. It is not access
 control: confidential requirements belong in a separate repository.
 
-The tool is layered like Git. The commands below are the lower layer, the **plumbing**: small
-operations with a stable JSON output that programs can rely on. More convenient commands, the
-**porcelain**, may follow later and use nothing but the plumbing.
+The commands below are all that is needed in daily work. Since only `shall` operates the Git
+repository, it knows what happened there and can handle branches, merges and transfers itself. The
+building blocks behind that are available as `shall plumbing` for programs and special cases.
 
 | Group | Command | Purpose |
 |---|---|---|
@@ -335,14 +335,10 @@ operations with a stable JSON output that programs can rely on. More convenient 
 | | `shall attach <id> <file>`, `shall detach <id> <name>` | Add, replace or remove an attachment |
 | | `shall group`, `shall label` | List and declare groups and labels |
 | | `shall field` | List and declare custom fields |
-| | `shall apply` | Run several write operations as one |
 | | `shall recover` | Return an invalid repository to its last valid state |
-| Parallel work | `shall branch` | Create, switch and list branches |
-| | `shall merge <branch>` | Merge a branch |
-| | `shall resolve <id>` | Decide a conflict |
-| Exchange | `shall clone`, `shall fetch`, `shall push` | Exchange states with other copies |
-| Partners | `shall remote` | Manage connected repositories |
-| | `shall update` | Move a partner to a newer commit on purpose |
+| Exchange | `shall clone <url>` | Copy a repository |
+| | `shall sync` | Exchange changes with the others |
+| Partners | `shall remote` | List, connect, update and disconnect partner repositories |
 
 ### An example
 
@@ -372,22 +368,10 @@ $ shall link 7c2e depends-on e581 -m "Checked, 6 °C still leaves enough room"
 ### Writing
 
 - **One command, one commit.** Every write command either succeeds completely and creates exactly
-  one commit, or changes nothing. There is no staging area. The only exception is a merge with
-  conflicts, which is committed once the last conflict is decided.
-- **`shall apply` bundles.** It reads several write operations and turns them into one commit. If
-  one of them fails, none takes effect:
-
-  ```
-  $ shall apply -m "Cheaper sensor, threshold checked" <<'EOF'
-  modify e581 --text "The sensor is accurate to 2 °C."
-  link 7c2e depends-on e581
-  EOF
-  ```
-
-  Operations refer to requirements that already exist. Whoever wants to link a new requirement
-  creates it first and uses the ID that `shall new` returns. This follows the usual way of working,
-  from the high-level requirement down to its refinements.
-
+  one commit, or changes nothing. There is no staging area.
+- **New links need existing requirements.** Whoever wants to link a new requirement creates it first
+  and uses the ID that `shall new` returns. This follows the usual way of working, from the
+  high-level requirement down to its refinements.
 - **`--message` (`-m`) is required** for every change to a requirement. It goes into the log and
   into the commit, and it should say why.
 - **Author and agent are recorded by `shall`**, not passed with every command. The author is the Git
@@ -397,6 +381,44 @@ $ shall link 7c2e depends-on e581 -m "Checked, 6 °C still leaves enough room"
   stops when that version is no longer the current one.
 - **Nothing is deleted.** Requirements end as `rejected` or `retired`.
 - **Long text can be read from standard input**, so that nobody has to fight shell quoting.
+
+### Working together
+
+`shall sync` is the only command needed to work with others. It fetches what is new, merges it,
+checks the result and sends the own changes:
+
+```
+$ shall sync
+received 3, sent 2
+```
+
+- **Nothing leaves the own copy unasked.** All other write commands work without a network. What was
+  sent cannot be taken back, so sending is a deliberate step.
+- **`shall` reminds.** As long as changes have not been sent, every write command says so:
+
+  ```
+  $ shall modify 7c2e --status active -m "Reviewed"
+  7c2e:d93b  active
+  2 changes not sent, run: shall sync
+  ```
+
+- **Conflicts are rare and explicit.** They only occur if both sides changed the same requirement.
+  Nothing is mixed automatically, since the result would be a requirement that nobody has seen:
+
+  ```
+  $ shall sync
+  conflict: 7c2e
+    mine    text  "Below 6 °C room temperature the heating turns on."
+    theirs  text  "Below 7 °C room temperature the heating turns on."
+  nothing changed, decide with: shall sync --mine 7c2e -m <why>
+                            or: shall sync --theirs 7c2e -m <why>
+  $ shall sync --mine 7c2e -m "6 °C is enough according to the measurement"
+  received 3, sent 3
+  ```
+
+- **No half-finished state.** Until the decision everything stays as it was, and work can go on.
+- **Several agents in one directory** need neither branches nor `shall sync` among themselves. Their
+  commands run one after another.
 
 ### Reading
 
@@ -416,7 +438,7 @@ The log and old versions are only shown on request, and nothing is left out with
 ### Checking
 
 Checking happens by itself. Every write command checks the repository before it commits, and
-`shall merge` checks the result of the merge. There are two kinds of findings:
+`shall sync` checks the result before it sends anything. There are two kinds of findings:
 
 - **Errors** make the repository invalid, for example a cycle or an unknown label. The command stops
   and changes nothing.
@@ -442,7 +464,7 @@ state in a new commit, so nothing is lost from the history.
 |---|---|
 | Log and index | Accidental changes |
 | `shall check --history` | Logs changed afterwards, even if all hashes were adapted. Logs may only grow from commit to commit. |
-| `shall fetch` and recorded commits | A rewritten Git history. Every copy and every project that recorded a commit notices it. |
+| `shall sync` and recorded commits | A rewritten Git history. Every copy and every project that recorded a commit notices it. |
 
 This does not prevent a forgery, but it does not go unnoticed. Proving who made a change would need
 signatures, which may be added later.

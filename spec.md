@@ -278,8 +278,8 @@ adapts the index leaves a repository that looks valid on its own. The comparison
 history finds that, see 7.1. Proof of authorship needs signatures, which this version does not
 define.
 
-`date` is the author date of the commit, or in a pending merge the time of `shall resolve`. For the
-hash, it is a string of the form `2026-12-25T18:00:00Z`.
+`date` is the author date of the commit. For the hash, it is a string of the form
+`2026-12-25T18:00:00Z`.
 
 The first entry sets all fields of the new requirement. Confirming a link puts the old anchor into
 `link-remove` and the new one into `link-add`. A change of the attachments outside `content` puts
@@ -348,6 +348,8 @@ Findings are either errors, which make the repository invalid, or notices.
 | `unresolved` | notice | The target of a link has a newer version |
 | `inactive-target` | notice | A `draft` or `active` requirement refines or depends on a `rejected` or `retired` one |
 | `diverging` | notice | Partners bring different current versions of the same requirement |
+| `remote-rewritten` | notice | The history of a partner was rewritten, reported by `shall sync` |
+| `remote-unreachable` | notice | A partner could not be fetched, reported by `shall sync` |
 
 A finding concerns the requirement in which it occurs, for links the one they start from.
 `link-cycle` and `diverging` concern all requirements involved.
@@ -379,7 +381,7 @@ In a history that is cut off, the result is unreliable in both directions: a for
 the cut, and an error may already be repaired there.
 
 This comparison only sees the history that is present. That the history itself was rewritten shows
-in every copy that knows the earlier state: `shall fetch` checks it, and a commit recorded by
+in every copy that knows the earlier state: `shall sync` checks it, and a commit recorded by
 another project is no longer part of the history.
 
 ## 8. The `shall` command
@@ -404,11 +406,16 @@ another project is no longer part of the history.
 
 Every write command
 
-1. fails if a file named in section 2 has uncommitted changes, including new files, or if a
-   merge is pending,
+1. fails if a file named in section 2 has uncommitted changes, including new files,
 2. checks the whole repository before and after the change and fails if there is an error,
 3. creates exactly one commit whose message starts with the value of `-m`,
-4. reports the notices about links that start or end at a changed requirement.
+4. reports the notices about links that start or end at a changed requirement, and the reminder of
+   8.5.
+
+Write commands on the same repository run one after another. A second one waits until the first has
+finished, so several agents can work in the same directory.
+
+`shall sync` and the commands of 8.6 deviate from this where 8.5 and 8.6 say so.
 
 If it fails, it MUST leave the repository unchanged. If there is nothing to change, it succeeds
 without a commit. `-m <message>` is required for every command that changes a requirement and
@@ -424,14 +431,13 @@ optional for the others, where the default message is the command with its argum
 | `shall unlink <id> <type> <id> -m <message>` | Remove a link |
 | `shall attach <id> <file> --description <text> [--content] [--name <name>] [--type <type>] -m <message>` | Attach a file, or replace the attachment with the same name |
 | `shall detach <id> <name> -m <message>` | Remove an attachment |
-| `shall apply -m <message>` | Run several operations from standard input |
 | `shall group add\|remove <group>` | Declare a group and its parents, or remove an unused one |
 | `shall label add\|remove <label>` | The same for a label |
 | `shall field add <name> --type <type> --default <value> [--content]` | Declare a custom field |
 | `shall field remove <name>` | Remove or retire a custom field, see 3.4 |
 | `shall remote add <name> <url>` | Connect a partner at the newest commit of its default branch |
 | `shall remote remove <name>` | Disconnect a partner that no link needs |
-| `shall update <name> [<commit>] [--accept-rewritten]` | Move a partner to the given or the newest commit |
+| `shall remote update <name> [<commit>] [--accept-rewritten]` | Move a partner to the given or the newest commit |
 | `shall recover [--history] [--discard] [--dry-run]` | Return to the last valid state |
 
 `shall init` changes nothing in an existing Shall repository. It fails inside the working tree of a
@@ -448,13 +454,6 @@ for `link` and the linked version for `unlink`.
 
 Setting a field to the value it has, or to its default if the requirement lacks it, is no change.
 Removing a link or an attachment that does not exist is an error.
-
-`shall apply` reads one operation per line: `new`, `modify`, `link`, `unlink`, `attach` or `detach`
-with the arguments above, without `-m`. Words are separated by spaces and may be quoted with `'` or
-`"`. Inside double quotes, a backslash escapes `"` and `\`. A quoted word may span several lines.
-Empty lines and lines that start with `#` are ignored. Every operation sees the effects of the
-preceding ones. All operations together make one commit and at most one log entry per requirement.
-They can only refer to IDs that existed before the call.
 
 **Attaching.** `--content` makes the attachment binding. Without `--name`, the name is the file name
 in lowercase, without its extension, with every run of characters not allowed replaced by one hyphen
@@ -501,7 +500,7 @@ the history is cut off, or if the result would still not be sound.
 - `list` sorts by ID. If several conditions are given, all of them must hold. `--group` includes all
   groups below. `--labels` requires all labels given.
 - `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
-  variable `req` is the requirement in the form of 8.6, without `links`, `backlinks` and `omitted`.
+  variable `req` is the requirement in the form of 8.7, without `links`, `backlinks` and `omitted`.
 - Whatever is left out MUST be mentioned, for example the existence of the log or shortened text.
 
 ### 8.4 Outdated anchors
@@ -525,48 +524,97 @@ included, except for the last entry with the version of the anchor and all its p
 Bare IDs are not accepted, because they always mean the current version. `shall outdated -` reads
 the anchors from standard input, separated by whitespace.
 
-### 8.5 Branches and exchange
+### 8.5 Exchange
 
 | Command | Effect |
 |---|---|
-| `shall branch` | List branches |
-| `shall branch <name> [--worktree <directory>]` | Switch to a branch and create it if necessary, optionally in its own worktree |
-| `shall merge <branch>` | Merge a branch into the current one |
-| `shall merge --abort` | Give up a pending merge |
-| `shall resolve <id> --take ours\|theirs [<field option>]... -m <message>` | Decide a conflict |
 | `shall clone <url> [<directory>]` | Copy a repository, including its partners |
-| `shall fetch [--accept-rewritten]` | Fetch news from the origin and from all partners, without changing the current state |
-| `shall push` | Send the current branch to the origin. Never overwrites anything there. |
+| `shall sync [<url>]` | Exchange changes with the origin |
+| `shall sync [--mine <ids>] [--theirs <ids>] -m <message>` | The same, and decide conflicts |
 
-News from the origin is taken over with `shall merge origin/<branch>`.
+The **origin** is the repository that all copies exchange their changes with. `shall clone` sets it.
+In a repository made with `shall init`, the first `shall sync <url>` does. Another address given
+later replaces it once the exchange has succeeded. Without an origin and an address, `shall sync`
+fails.
 
-**Rewritten history.** If the newest commit of a branch at the origin does not descend from the one
-fetched before, or the newest commit of a partner does not descend from the recorded one, its
-history was rewritten. `shall fetch` then keeps the earlier state of that branch or partner, takes
-over everything else, names the affected ones and fails. `--accept-rewritten` takes over the new
-state on purpose. `shall update` refuses a commit that is neither before nor after the recorded one
-in the history, unless the same option is given.
+`shall sync`
+
+1. fetches news from the origin and from all partners,
+2. merges the branch of the same name at the origin into the current one,
+3. checks the result,
+4. sends the current branch to the origin, and creates it there if necessary.
+
+If only one side has changes, no merge commit is created. Otherwise its message starts with the
+value of `-m`, which is only required to decide conflicts, or with `sync`. If the two sides have no
+commit in common, `shall sync` fails. If the origin has changed again before step 4, `shall sync`
+starts over. It never overwrites anything at the origin and never moves the recorded commit of a
+partner. If it fails or finds a conflict, the current branch stays as it was, and only what was
+fetched is kept. If only step 4 fails, the merge is kept as well, and the next `shall sync` sends
+it.
 
 **Merging requirements.** A requirement changed on one side only is taken over from that side. A
 requirement changed on both sides is always a conflict, even if the changes concern different
 fields.
 
-**Resolving.** `--take` selects the state of one side, and the given fields are then changed on top
-of it. The result is a log entry with two predecessors: the head of the current branch first, the
-head of the merged branch second. The log keeps the entries of both sides.
+**Conflicts.** `shall sync` lists all conflicts with the fields in which the two sides differ, and
+the command that decides them. There is no pending state: every other command keeps working, and the
+conflicts are reported again by the next `shall sync`. `--mine` selects the state of the current
+branch, `--theirs` the state at the origin. Both take a list of IDs separated by commas. All
+conflicts have to be decided in one call, and naming a requirement without a conflict is an error.
+Whoever wants a combination takes one side and changes it afterwards with `shall modify`.
 
-**Pending merge.** Without conflicts, `shall merge` creates the merge commit immediately. Otherwise
-it lists the conflicts and stays pending. The `shall resolve` that decides the last conflict creates
-the merge commit. This is the only exception to the rule that every write command creates a commit.
+A decision only counts for what was fetched before. If step 1 brings a further change to a
+requirement named in the call, the call ends with this conflict and decides nothing.
 
-**Merging the index.** `shall merge` writes it anew from the merged requirements, so it never causes
-a conflict. A requirement that is listed on either side MUST be present in the result.
+A decision is a log entry with two predecessors: the head of the current branch first, the head of
+the other side second. The log keeps the entries of both sides.
 
-**Merging the configuration.** Declarations added or removed on one side are taken over. If both
-sides declare the same field or partner differently, the merge fails and has to be prepared on one
-of the branches. It also fails if the result contains an error.
+**Merging the index.** It is written anew from the merged requirements, so it never causes a
+conflict. A requirement that is listed on either side MUST be present in the result.
 
-### 8.6 Output
+**Merging the configuration.** Declarations added or removed on one side are taken over. A
+declaration that was removed on one side stays if the merged requirements need it. If both sides
+moved a partner and one of the two commits descends from the other, the later one is used. If both
+sides declare the same field or partner differently in any other way, the merge fails and names the
+declaration, which then has to be changed on one side. The merge also fails if the result contains
+an error.
+
+**Reminder.** Every write command and `shall check` report how many commits have not been sent to
+the origin and how many fetched ones have not been merged, and name `shall sync`. This uses only
+what was fetched last and never the network. Nothing is reported if both numbers are zero or if
+there is no origin. The exit code is not affected.
+
+**Rewritten history.** If the newest commit of the branch at the origin does not descend from the
+one fetched before, its history was rewritten. `shall sync` then keeps the earlier state and fails.
+The new state is only accepted with `shall plumbing fetch --accept-rewritten`. If the newest commit
+of a partner does not descend from the recorded one, its earlier state is kept as well, but the
+exchange continues and the partner is reported with the notice `remote-rewritten`. A partner that
+cannot be reached is reported as `remote-unreachable`. `shall remote update` refuses a commit that
+is neither before nor after the recorded one in the history, unless `--accept-rewritten` is given.
+
+### 8.6 Plumbing
+
+The following commands are the building blocks for programs and special cases. They are not needed
+in daily work. `shall --help` SHOULD mention `shall plumbing` in a single line, and `shall plumbing
+--help` lists the commands. The rules of section 8 apply to them as well.
+
+| Command | Effect |
+|---|---|
+| `shall plumbing apply -m <message>` | Run several operations from standard input |
+| `shall plumbing branch` | List branches |
+| `shall plumbing branch <name> [--worktree <directory>]` | Switch to a branch and create it if necessary, optionally in its own worktree |
+| `shall plumbing merge <branch> [--mine <ids>] [--theirs <ids>] [-m <message>]` | Merge a branch into the current one, with the rules of 8.5 |
+| `shall plumbing fetch [--accept-rewritten]` | Step 1 of `shall sync`, for all branches |
+| `shall plumbing push` | Step 4 of `shall sync`. Fails if the origin has news. |
+
+`shall plumbing apply` reads one operation per line: `new`, `modify`, `link`, `unlink`, `attach` or
+`detach` with the arguments above, without `-m`. Words are separated by spaces and may be quoted
+with `'` or `"`. Inside double quotes, a backslash escapes `"` and `\`. A quoted word may span
+several lines. Empty lines and lines that start with `#` are ignored. Every operation sees the
+effects of the preceding ones. All operations together make one commit and at most one log entry per
+requirement. They can only refer to IDs that existed before the call.
+
+### 8.7 Output
 
 The default output is short text for people and agents. Its form is not specified. It shortens IDs
 and hashes to a prefix that is unique at the time of output and has at least four characters.
@@ -577,7 +625,7 @@ commits are always complete. The object contains the keys for the command and, i
 
 | Command | Keys |
 |---|---|
-| `new`, `modify`, `link`, `unlink`, `attach`, `detach`, `apply`, `resolve` | `commit`, `changed`: list of `id`, `from`, `to`, `status` |
+| `new`, `modify`, `link`, `unlink`, `attach`, `detach`, `plumbing apply` | `commit`, `changed`: list of `id`, `from`, `to`, `status` |
 | `show` | `requirement`, `current`: whether the version shown is the current one |
 | `show --attachment` | `attachment` with its keys and `data` in Base64 |
 | `list` | `requirements` |
@@ -586,15 +634,17 @@ commits are always complete. The object contains the keys for the command and, i
 | `recover` | `discarded`: list of files, `commit`, `restored`: the commit returned to, `taken-back`: list of commits |
 | `outdated` | `compared-with`: commit, `current`: number of current anchors, `outdated`: list |
 | `group`, `label`, `field`, `remote` | `groups`, `labels`, `fields` or `remotes` as in `shall.toml` |
-| `branch` | `current`, `branches` |
-| `merge` | `commit`, or `conflicts`: list of `id`, `ours`, `theirs` |
+| `sync` | `commit`, `received` and `sent`: numbers of commits, `conflicts` |
+| `plumbing branch` | `current`, `branches` |
+| `plumbing merge` | `commit`, `conflicts` |
 | all others | `commit` |
 
-`from` is `null` for a new requirement. `commit` is `null` if there was nothing to commit or a merge
-is still pending. All writing forms of `group`, `label`, `field` and `remote` add `commit`. An entry
-in `remotes` additionally contains `newest`, the newest commit fetched. An entry in `outdated`
-contains `anchor`, `results`, and, if known, `current` (anchor), `status` and `messages`. An
-`unknown` anchor is returned as it was given.
+`from` is `null` for a new requirement. `commit` is `null` if there was nothing to commit or if
+there are conflicts. `conflicts` is a list of `id`, `mine` and `theirs`, the latter two being
+requirement objects without `backlinks`. It is empty if there are none. All writing forms of
+`group`, `label`, `field` and `remote` add `commit`. An entry in `remotes` additionally contains
+`newest`, the newest commit fetched. An entry in `outdated` contains `anchor`, `results`, and, if
+known, `current` (anchor), `status` and `messages`. An `unknown` anchor is returned as it was given.
 
 A **requirement** object contains `id`, `version`, `status`, `group`, `labels`, `rationale`, all
 declared custom fields outside `content`, `content`, and:
@@ -612,6 +662,9 @@ In `list`, `rationale`, `attachment`, `links`, `backlinks`, `log` and `versions`
 A **finding** in `errors` or `notices` contains `code`, `message` and `ids`, the list of the
 requirements concerned. Reading commands add `errors` if a requirement they output has any.
 
+The reminder of 8.5 is the key `sync-needed` with the numbers `unsent` and `unmerged`. It is left
+out if there is nothing to report.
+
 If a command fails, the object contains only `error`, with `errors` if checks failed:
 
 ```json
@@ -620,15 +673,15 @@ If a command fails, the object contains only `error`, with `errors` if checks fa
 
 Programs MUST ignore keys they do not know.
 
-### 8.7 Exit codes
+### 8.8 Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Success, including notices |
-| 1 | `check` found errors, `outdated` reported anchors, or `merge` has conflicts |
+| 1 | `check` found errors, `outdated` reported anchors, or `sync` or `plumbing merge` found conflicts |
 | 2 | The command failed |
 
-### 8.8 Changes without `shall`
+### 8.9 Changes without `shall`
 
 Changing a repository without `shall` is not supported. `shall init` and `shall clone` SHOULD
 install Git hooks that reject commits and merges made without `shall`. An implementation MUST NOT
