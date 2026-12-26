@@ -86,14 +86,13 @@ func splitAttributes(line string) (string, []string) {
 func converting(attributes []string, macros map[string][]string, depth int) string {
 	for _, a := range attributes {
 		if strings.HasPrefix(a, "-") {
-			continue // unsetting never converts anything
+			continue // the only state the specification allows
 		}
 		name, unspecified := strings.CutPrefix(a, "!")
 		name, _, _ = strings.Cut(name, "=")
 		switch {
-		// "!text" takes the protection of "* -text" away again.
-		case name == "text", !unspecified && (name == "eol" || name == "filter" ||
-			name == "working-tree-encoding"):
+		case name == "text" || name == "eol" || name == "filter" || name == "ident" ||
+			name == "working-tree-encoding":
 			return a
 		case !unspecified && depth < 8:
 			if found := converting(macros[name], macros, depth+1); found != "" {

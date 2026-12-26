@@ -20,7 +20,8 @@ func main() {
 		os.Exit(cli.ExitFailed)
 	}
 	code := cli.Run(ctx, cli.Env{
-		Dir: dir, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Terminal: isTerminal(os.Stdout),
+		Dir: dir, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv,
+		Terminal: isTerminal(os.Stdout), StdinTerminal: isTerminal(os.Stdin),
 	}, os.Args[1:])
 	stop()
 	os.Exit(code)

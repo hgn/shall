@@ -10,6 +10,7 @@ import (
 
 	"shall/internal/gitx"
 	"shall/internal/history"
+	"shall/internal/partner"
 	"shall/internal/repo"
 )
 
@@ -33,7 +34,11 @@ func walkHistory(ctx context.Context, git gitx.Repo) (h *history.History, err er
 	if os.Getenv("GOGC") == "" {
 		defer debug.SetGCPercent(debug.SetGCPercent(800))
 	}
-	return history.Walk(objects, head)
+	store, err := partner.Open(ctx, git)
+	if err != nil {
+		return nil, err
+	}
+	return history.Walk(objects, head, store.Resolver(ctx))
 }
 
 // listed names at most a handful of items, the rest only by number.
@@ -58,7 +63,7 @@ func describeLost(l history.Lost) string {
 }
 
 func newFinding(code, message string, ids ...string) repo.Finding {
-	return repo.Finding{Code: code, Message: message, IDs: append([]string{}, ids...)}
+	return repo.NewFinding(code, message, ids...)
 }
 
 // historyFindings turns the verdicts into the findings of 7.1.

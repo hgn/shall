@@ -31,8 +31,8 @@ func finding(code, message string, ids ...string) Finding {
 // Load decodes a snapshot and runs all checks. Problems with the files are
 // returned as findings; the repository then holds what could be read. The error
 // is only set for a repository that must not be worked on at all.
-func Load(snap Snapshot) (r *Repository, errs, notices []Finding, err error) {
-	r, errs, directories, err := check(snap, nil, nil)
+func Load(snap Snapshot, partners Resolver) (r *Repository, errs, notices []Finding, err error) {
+	r, errs, directories, external, err := check(snap, nil, nil, partners)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -41,15 +41,15 @@ func Load(snap Snapshot) (r *Repository, errs, notices []Finding, err error) {
 			notices = append(notices, r.notices(r.Requirements[id])...)
 		}
 	}
-	return r, errs, notices, nil
+	return r, errs, append(notices, external.Notices...), nil
 }
 
 // Validate is Load without the notices, for reading many snapshots: the
 // requirement directories that keys names are taken from the cache.
-func Validate(snap Snapshot, keys map[string]string, cache *Cache) (
+func Validate(snap Snapshot, keys map[string]string, cache *Cache, partners Resolver) (
 	*Repository, []Finding, error,
 ) {
-	r, errs, _, err := check(snap, keys, cache)
+	r, errs, _, _, err := check(snap, keys, cache, partners)
 	return r, errs, err
 }
 
@@ -57,13 +57,25 @@ func broken(d *directory) bool {
 	return slices.ContainsFunc(d.decode, func(f Finding) bool { return f.Code == "format" })
 }
 
-func check(snap Snapshot, keys map[string]string, cache *Cache) (
-	*Repository, []Finding, map[string]*directory, error,
+func check(snap Snapshot, keys map[string]string, cache *Cache, partners Resolver) (
+	*Repository, []Finding, map[string]*directory, External, error,
 ) {
+	var external External
 	r, errs, directories, err := decode(snap, keys, cache)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, external, err
 	}
+	switch {
+	case len(r.Config.Remotes) == 0:
+	case partners == nil:
+		for _, rm := range r.Config.Remotes {
+			external.Errors = append(external.Errors, MissingPartner(rm.Name, rm.Commit))
+		}
+	default:
+		external = partners(&r.Config)
+	}
+	r.Foreign, r.incomplete = external.Foreign, len(external.Errors) > 0
+	errs = append(errs, external.Errors...)
 	errs = append(errs, r.checkConfig()...)
 	errs = append(errs, checkAttributes(snap)...)
 	errs = append(errs, r.checkIndex(snap)...)
@@ -77,22 +89,22 @@ func check(snap Snapshot, keys map[string]string, cache *Cache) (
 		errs = append(errs, r.checkLinks(req)...)
 	}
 	errs = append(errs, r.checkCycles()...)
-	return r, errs, directories, nil
+	return r, errs, directories, external, nil
 }
 
-// RemoteFindings reports the partners, which this prototype cannot fetch.
-func (r *Repository) RemoteFindings() []Finding {
-	var out []Finding
-	for _, rm := range r.Config.Remotes {
-		out = append(out, finding("remote-missing", fmt.Sprintf(
-			"partner %q has not been fetched at %s (partners are not implemented in this prototype)",
-			rm.Name, rm.Commit)))
-	}
-	return out
+// MissingPartner is the finding for a partner that has not been fetched.
+func MissingPartner(name, commit string) Finding {
+	return finding("remote-missing", fmt.Sprintf(
+		"partner %q has not been fetched at %.12s (shall sync fetches it)", name, commit))
+}
+
+// NewFinding builds a finding for callers outside of this package.
+func NewFinding(code, message string, ids ...string) Finding {
+	return finding(code, message, ids...)
 }
 
 func (r *Repository) checkConfig() []Finding {
-	out := r.RemoteFindings()
+	var out []Finding
 	for _, g := range r.Config.Groups {
 		if len(g) > 1 && !r.Config.HasGroup(g[:len(g)-1]) {
 			out = append(out, finding("undeclared", fmt.Sprintf(
@@ -264,8 +276,9 @@ func (r *Repository) checkLinks(req *Requirement) []Finding {
 	var out []Finding
 	seen := map[string]bool{}
 	for _, l := range req.Links {
-		target := r.Requirements[l.Target]
+		target := r.Lookup(l.Target)
 		switch {
+		case target == nil && r.incomplete:
 		case target == nil:
 			out = append(out, finding("link-target", fmt.Sprintf(
 				"%s: the target %.8s does not exist", l.Type, l.Target), req.ID))
@@ -297,8 +310,8 @@ func (r *Repository) checkCycles() []Finding {
 	visit = func(id string) {
 		state[id] = active
 		stack = append(stack, id)
-		for _, l := range r.Requirements[id].Links {
-			if r.Requirements[l.Target] == nil {
+		for _, l := range r.Lookup(id).Links {
+			if r.Lookup(l.Target) == nil {
 				continue
 			}
 			switch state[l.Target] {
@@ -306,6 +319,12 @@ func (r *Repository) checkCycles() []Finding {
 				visit(l.Target)
 			case active:
 				members := slices.Clone(stack[slices.Index(stack, l.Target):])
+				// A cycle among partners is not ours to report.
+				if !slices.ContainsFunc(members, func(m string) bool {
+					return r.Requirements[m] != nil
+				}) {
+					continue
+				}
 				var names []string
 				for _, m := range append(members, l.Target) {
 					names = append(names, r.ShortID(m))
@@ -328,7 +347,7 @@ func (r *Repository) checkCycles() []Finding {
 func (r *Repository) notices(req *Requirement) []Finding {
 	var out []Finding
 	for _, l := range req.Links {
-		target := r.Requirements[l.Target]
+		target := r.Lookup(l.Target)
 		if target == nil {
 			continue
 		}

@@ -117,6 +117,7 @@ func TestAttachments(t *testing.T) {
 
 // Rules outside of the repository can still make Git change what it stores.
 func TestConversionOutsideOfTheRepository(t *testing.T) {
+	t.Parallel()
 	for name, setup := range map[string]func(s *sandbox){
 		"info attributes": func(s *sandbox) {
 			s.write(".git/info/attributes", "* text eol=lf\n")
@@ -137,6 +138,7 @@ func TestConversionOutsideOfTheRepository(t *testing.T) {
 }
 
 func TestAttachmentDamage(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.write("p.png", picture)
@@ -168,6 +170,7 @@ func TestAttachmentDamage(t *testing.T) {
 }
 
 func TestBinaryNotToTerminal(t *testing.T) {
+	t.Parallel()
 	for data, want := range map[string]bool{
 		"<svg>\n\t</svg>\r\n": true, "a\x1b[2J": false, "\x89PNG": false, "": true,
 	} {
@@ -187,6 +190,7 @@ func TestBinaryNotToTerminal(t *testing.T) {
 
 // The built in table has to be the one of Appendix B.
 func TestMediaTypesOfSpec(t *testing.T) {
+	t.Parallel()
 	spec, err := os.ReadFile("../../spec.md")
 	if err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"shall/internal/partner"
 	"shall/internal/repo"
 )
 
@@ -30,7 +31,7 @@ type backlinkView struct {
 }
 
 func linkState(r *repo.Repository, l repo.Link) string {
-	if t := r.Requirements[l.Target]; t != nil && t.Version() == l.Version {
+	if t := r.Lookup(l.Target); t != nil && t.Version() == l.Version {
 		return "current"
 	}
 	return "unresolved"
@@ -46,8 +47,8 @@ func links(r *repo.Repository, req *repo.Requirement) []linkView {
 
 func backlinks(r *repo.Repository, id string) []backlinkView {
 	out := []backlinkView{}
-	for _, source := range r.IDs() {
-		for _, l := range r.Requirements[source].Links {
+	for _, source := range r.AllIDs() {
+		for _, l := range r.Lookup(source).Links {
 			if l.Target == id {
 				out = append(out, backlinkView{Type: l.Type, Source: source, State: linkState(r, l)})
 			}
@@ -96,7 +97,7 @@ func object(r *repo.Repository, req *repo.Requirement) map[string]any {
 		"labels":  req.Labels,
 		"content": contentView(req, req.Content),
 	}
-	for name, f := range r.Config.Fields {
+	for name, f := range r.ConfigOf(req.ID).Fields {
 		if f.Content || f.Retired {
 			continue
 		}
@@ -229,6 +230,10 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	omitted := []string{}
 
 	res.printf("%s  %s\n", r.ShortAnchor(req.ID, version), req.Status)
+	if r.Requirements[req.ID] == nil {
+		o["partner"] = r.Foreign[req.ID].Partner
+		res.printf("from partner %s, read-only\n", r.Foreign[req.ID].Partner)
+	}
 	if old {
 		res.printf("not current, the current version is %s\n",
 			r.ShortAnchor(req.ID, req.Version()))
@@ -239,7 +244,7 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	if len(req.Labels) > 0 {
 		res.printf("labels: %s\n", strings.Join(req.Labels, ", "))
 	}
-	for _, k := range slices.Sorted(maps.Keys(r.Config.Fields)) {
+	for _, k := range slices.Sorted(maps.Keys(r.ConfigOf(req.ID).Fields)) {
 		if v, ok := o[k]; ok && strings.HasPrefix(k, "x-") {
 			res.printf("%s: %v\n", k, v)
 		}
@@ -503,11 +508,7 @@ func runCheck(ctx context.Context, in *invocation) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
-	snap, err := repo.ReadDir(git.Dir)
-	if err != nil {
-		return nil, err
-	}
-	r, errs, notices, err := repo.Load(snap)
+	r, errs, notices, err := loadWorktree(ctx, git)
 	if err != nil {
 		return nil, err
 	}
@@ -521,6 +522,7 @@ func runCheck(ctx context.Context, in *invocation) (*result, error) {
 		notices = append(notices, historyNotices...)
 	}
 	res := newResult()
+	res.remind = true
 	res.json["errors"] = append([]repo.Finding{}, errs...)
 	for _, e := range errs {
 		id := ""
@@ -627,7 +629,11 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, errs, _, err := repo.Load(snap)
+	store, err := partner.Open(ctx, git)
+	if err != nil {
+		return nil, err
+	}
+	r, errs, _, err := repo.Load(snap, store.Resolver(ctx))
 	if err != nil {
 		return nil, err
 	}

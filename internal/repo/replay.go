@@ -134,3 +134,43 @@ func ContentMessages(req *Requirement, version string) []string {
 	}
 	return out
 }
+
+// NewEntry returns a log entry that leads from the state of old to the one of
+// cur, without prev and ID. old is nil for a new requirement.
+func NewEntry(old, cur *Requirement) Entry {
+	entry := Entry{Prev: []string{}, Version: cur.Version(), Set: map[string]any{}}
+	set := func(key string, v any, changed bool) {
+		if old == nil || changed {
+			entry.Set[key] = v
+		}
+	}
+	var prev Requirement
+	if old != nil {
+		prev = *old
+	}
+	set("status", cur.Status, cur.Status != prev.Status)
+	set("group", anyList(cur.Group), !slices.Equal(cur.Group, prev.Group))
+	set("labels", anyList(cur.Labels), !slices.Equal(cur.Labels, prev.Labels))
+	set("rationale", cur.Rationale, cur.Rationale != prev.Rationale)
+	// A new requirement has no attachments, and a missing list equals an empty one.
+	if !slices.Equal(cur.Attachments, prev.Attachments) {
+		entry.Set[attachmentKey] = AttachmentList(cur.Attachments)
+	}
+	for k, v := range cur.Fields {
+		p, had := prev.Fields[k]
+		set(k, v, !had || p != v)
+	}
+	for _, l := range cur.Links {
+		if !slices.Contains(prev.Links, l) {
+			entry.LinkAdd = append(entry.LinkAdd, l.String())
+		}
+	}
+	for _, l := range prev.Links {
+		if !slices.Contains(cur.Links, l) {
+			entry.LinkRemove = append(entry.LinkRemove, l.String())
+		}
+	}
+	slices.Sort(entry.LinkAdd)
+	slices.Sort(entry.LinkRemove)
+	return entry
+}

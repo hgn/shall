@@ -205,6 +205,61 @@ func (r *Requirement) Clone() *Requirement {
 type Repository struct {
 	Config       Config
 	Requirements map[string]*Requirement
+	// Foreign holds the requirements that only partners have. They are
+	// read-only.
+	Foreign map[string]*Foreign
+	// incomplete is set if a partner is missing, so that an unknown link target
+	// may well exist.
+	incomplete bool
+}
+
+// Foreign is a requirement of a partner, with the declarations it follows.
+type Foreign struct {
+	Requirement *Requirement
+	Config      *Config
+	Partner     string
+}
+
+// External is what the partners of a repository contribute to the checks.
+type External struct {
+	Foreign map[string]*Foreign
+	Errors  []Finding // partners that have not been fetched
+	Notices []Finding
+}
+
+// Resolver reads the partners a configuration names. A nil Resolver means that
+// none has been fetched.
+type Resolver func(*Config) External
+
+// Lookup returns a requirement of the repository or of a partner, or nil.
+func (r *Repository) Lookup(id string) *Requirement {
+	if req := r.Requirements[id]; req != nil {
+		return req
+	}
+	if f := r.Foreign[id]; f != nil {
+		return f.Requirement
+	}
+	return nil
+}
+
+// ConfigOf returns the declarations that apply to a requirement.
+func (r *Repository) ConfigOf(id string) *Config {
+	if f := r.Foreign[id]; f != nil && r.Requirements[id] == nil {
+		return f.Config
+	}
+	return &r.Config
+}
+
+// AllIDs returns the IDs of the requirements here and at partners, sorted.
+func (r *Repository) AllIDs() []string {
+	ids := r.IDs()
+	for id := range r.Foreign {
+		if r.Requirements[id] == nil {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // IDs returns all requirement IDs in sorted order.

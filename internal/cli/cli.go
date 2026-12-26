@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"shall/internal/gitx"
+	"shall/internal/partner"
 	"shall/internal/repo"
 )
 
@@ -32,8 +33,10 @@ type Env struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Getenv func(string) string
-	// Terminal states that Stdout is a terminal.
-	Terminal bool
+	// Terminal states that Stdout is a terminal, StdinTerminal that Stdin is
+	// one.
+	Terminal      bool
+	StdinTerminal bool
 }
 
 const usage = `usage: shall <command> [arguments] [--json]
@@ -60,10 +63,17 @@ write:
   field [add <name> --type <type> --default <value> [--content] | remove <name>]
   recover [--history] [--discard] [--dry-run]
 
+exchange:
+  clone <url> [<directory>]
+  sync [<url>] [--mine <ids>] [--theirs <ids>] [<field option>]... [-m <message>]
+  remote [add <name> <url> | remove <name> | update <name> [<commit>] [--accept-rewritten]]
+
+Building blocks for programs and special cases: shall plumbing --help
+
 field options: --text --formal --formal-language --status --group --labels --rationale
                --x-...
 A value of - is read from standard input.
-Exit codes: 0 success, 1 findings, 2 the command failed.
+Exit codes: 0 success, 1 findings or conflicts, 2 the command failed.
 `
 
 // result is what a successful command produces.
@@ -72,6 +82,8 @@ type result struct {
 	text strings.Builder
 	code int
 	raw  []byte // replaces text for the bytes of an attachment
+	// remind is set for write commands and check, see reminder.
+	remind bool
 }
 
 func newResult() *result { return &result{json: map[string]any{}} }
@@ -96,26 +108,40 @@ type command struct {
 	fields bool // accepts the field options
 }
 
-var commands = map[string]command{
-	"init":   {run: runInit, flags: []string{"-m", "--object-format"}},
-	"new":    {run: runNew, flags: []string{"-m"}, fields: true},
-	"modify": {run: runModify, flags: []string{"-m"}, fields: true},
-	"link":   {run: runLink, flags: []string{"-m"}},
-	"unlink": {run: runUnlink, flags: []string{"-m"}},
-	"attach": {run: runAttach, flags: []string{
-		"-m", "--description", "--content", "--name", "--type"}},
-	"detach": {run: runDetach, flags: []string{"-m"}},
-	"group":  {run: runGroup, flags: []string{"-m"}},
-	"label":  {run: runLabel, flags: []string{"-m"}},
-	"field": {run: runField, flags: []string{
-		"-m", "--type", "--default", "--content"}},
-	"recover": {run: runRecover, flags: []string{
-		"-m", "--discard", "--dry-run", "--history"}},
-	"show":     {run: runShow, flags: []string{"--log", "--versions", "--attachment"}},
-	"list":     {run: runList, flags: []string{"--group", "--labels", "--filter"}},
-	"diff":     {run: runDiff},
-	"check":    {run: runCheck, flags: []string{"--history"}},
-	"outdated": {run: runOutdated, flags: []string{"--against"}},
+var commands map[string]command
+
+func init() {
+	commands = map[string]command{
+		"init":   {run: runInit, flags: []string{"-m", "--object-format"}},
+		"new":    {run: runNew, flags: []string{"-m"}, fields: true},
+		"modify": {run: runModify, flags: []string{"-m"}, fields: true},
+		"link":   {run: runLink, flags: []string{"-m"}},
+		"unlink": {run: runUnlink, flags: []string{"-m"}},
+		"attach": {run: runAttach, flags: []string{
+			"-m", "--description", "--content", "--name", "--type"}},
+		"detach": {run: runDetach, flags: []string{"-m"}},
+		"group":  {run: runGroup, flags: []string{"-m"}},
+		"label":  {run: runLabel, flags: []string{"-m"}},
+		"field": {run: runField, flags: []string{
+			"-m", "--type", "--default", "--content"}},
+		"recover": {run: runRecover, flags: []string{
+			"-m", "--discard", "--dry-run", "--history"}},
+		"clone":    {run: runClone},
+		"sync":     {run: runSync, flags: []string{"-m", "--mine", "--theirs"}, fields: true},
+		"remote":   {run: runRemote, flags: []string{"-m", "--accept-rewritten"}},
+		"show":     {run: runShow, flags: []string{"--log", "--versions", "--attachment"}},
+		"list":     {run: runList, flags: []string{"--group", "--labels", "--filter"}},
+		"diff":     {run: runDiff},
+		"check":    {run: runCheck, flags: []string{"--history"}},
+		"outdated": {run: runOutdated, flags: []string{"--against"}},
+
+		"plumbing apply":  {run: runApply, flags: []string{"-m"}},
+		"plumbing branch": {run: runBranch, flags: []string{"--worktree"}},
+		"plumbing merge": {run: runMerge, flags: []string{"-m", "--mine", "--theirs"},
+			fields: true},
+		"plumbing fetch": {run: runFetch, flags: []string{"--accept-rewritten"}},
+		"plumbing push":  {run: runPush},
+	}
 }
 
 // options says of every known option whether it takes a value. Options named
@@ -125,16 +151,13 @@ var options = map[string]bool{
 	"--status": true, "--group": true, "--labels": true, "--rationale": true,
 	"--description": true, "--name": true, "--type": true, "--default": true,
 	"--attachment": true, "--filter": true, "--against": true, "--object-format": true,
+	"--mine": true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
 	"--content": false, "--discard": false, "--dry-run": false, "--history": false, "--log": false, "--versions": false,
 	"--json": false, "--help": false, "-h": false,
 }
 
 var fieldOptions = []string{
 	"--text", "--formal", "--formal-language", "--status", "--group", "--labels", "--rationale",
-}
-
-var notImplemented = []string{
-	"apply", "branch", "merge", "resolve", "clone", "fetch", "push", "remote", "update",
 }
 
 // invocation is one parsed command line.
@@ -217,6 +240,8 @@ func parse(env Env, args []string) (in *invocation, err error) {
 			literal = true
 		case !isFlag && in.name == "":
 			in.name = a
+		case !isFlag && in.name == "plumbing":
+			in.name += " " + a
 		case !isFlag:
 			in.args = append(in.args, a)
 		default:
@@ -253,8 +278,8 @@ func parse(env Env, args []string) (in *invocation, err error) {
 	if in.has("--help") || in.has("-h") || in.name == "" {
 		return in, err
 	}
-	if slices.Contains(notImplemented, in.name) {
-		return in, failf("%q is not implemented in this prototype", in.name)
+	if in.name == "plumbing" {
+		return in, failf("usage: shall plumbing <command>, see shall plumbing --help")
 	}
 	cmd, ok := commands[in.name]
 	if !ok {
@@ -283,7 +308,11 @@ func Run(ctx context.Context, env Env, args []string) int {
 	asJSON := in.has("--json")
 	switch {
 	case in.has("--help") || in.has("-h"):
-		fmt.Fprint(env.Stdout, usage)
+		text := usage
+		if strings.HasPrefix(in.name, "plumbing") {
+			text = plumbingUsage
+		}
+		fmt.Fprint(env.Stdout, text)
 		return ExitOK
 	case err == nil && in.name == "":
 		if !asJSON {
@@ -306,6 +335,9 @@ func Run(ctx context.Context, env Env, args []string) int {
 			fmt.Fprintf(env.Stderr, "error: %s\n", findingText(f))
 		}
 	}
+	if res.remind {
+		remind(ctx, env, res)
+	}
 	out := res.raw
 	if out == nil {
 		out = []byte(res.text.String())
@@ -320,6 +352,31 @@ func Run(ctx context.Context, env Env, args []string) int {
 		return ExitFailed
 	}
 	return res.code
+}
+
+// remind adds what has not been exchanged with the origin. It is a courtesy,
+// so a failure to count is only mentioned.
+func remind(ctx context.Context, env Env, res *result) {
+	git, err := root(ctx, env)
+	if err != nil {
+		return
+	}
+	u, err := reminder(ctx, git)
+	if err != nil {
+		fmt.Fprintln(env.Stderr, "shall: cannot count what is not exchanged:", err)
+	}
+	if u == nil {
+		return
+	}
+	res.json["sync-needed"] = u
+	var parts []string
+	if u.Unsent > 0 {
+		parts = append(parts, plural(u.Unsent, "change", "changes")+" not sent")
+	}
+	if u.Unmerged > 0 {
+		parts = append(parts, plural(u.Unmerged, "change", "changes")+" not merged")
+	}
+	res.printf("%s, run: shall sync\n", strings.Join(parts, ", "))
 }
 
 func writeJSON(w io.Writer, v any) error {
@@ -384,12 +441,23 @@ func (in *invocation) load(ctx context.Context) (*repo.Repository, []repo.Findin
 	if err != nil {
 		return nil, nil, err
 	}
+	r, errs, _, err := loadWorktree(ctx, git)
+	return r, errs, err
+}
+
+func loadWorktree(ctx context.Context, git gitx.Repo) (
+	*repo.Repository, []repo.Finding, []repo.Finding, error,
+) {
+	store, err := partner.Open(ctx, git)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	snap, err := repo.ReadDir(git.Dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	r, errs, _, err := repo.Load(snap)
-	return r, errs, err
+	r, errs, notices, err := repo.Load(snap, store.Resolver(ctx))
+	return r, errs, notices, err
 }
 
 // concern keeps the errors that a reading command has to report: those of the

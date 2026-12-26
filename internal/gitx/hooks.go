@@ -1,0 +1,58 @@
+package gitx
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// hook rejects commits of the files of shall made with plain Git. Commits that
+// do not touch them, a README for example, pass.
+const hook = `#!/bin/sh
+# Installed by shall: change requirements with shall only.
+[ -n "$SHALL_COMMIT" ] && exit 0
+git diff --cached --quiet -- shall.toml shall.index .gitattributes requirements && exit 0
+echo "shall: the requirements must be committed and merged with shall, not with git" >&2
+exit 1
+`
+
+// InstallHooks installs the hooks and returns why it left one out. It never
+// overwrites a hook, and never writes into a hook directory that other
+// repositories may share.
+func (r Repo) InstallHooks(ctx context.Context) ([]string, error) {
+	configured, err := r.Config(ctx, "core.hooksPath")
+	if err != nil {
+		return nil, err
+	}
+	if configured != "" {
+		return []string{"hooks not installed, core.hooksPath is set to " + configured}, nil
+	}
+	common, err := r.CommonDir(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(common, "hooks")
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return nil, err
+	}
+	var skipped []string
+	for _, name := range []string{"pre-commit", "pre-merge-commit"} {
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o777)
+		if errors.Is(err, fs.ErrExist) {
+			if old, e := os.ReadFile(filepath.Join(dir, name)); e != nil || string(old) != hook {
+				skipped = append(skipped, "the existing "+name+" hook is kept, shall's is not installed")
+			}
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		_, err = f.WriteString(hook)
+		if err := errors.Join(err, f.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return skipped, nil
+}

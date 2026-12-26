@@ -3,6 +3,7 @@ package canon
 import "testing"
 
 func TestMarshal(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   any

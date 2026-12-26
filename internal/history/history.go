@@ -64,8 +64,9 @@ type History struct {
 }
 
 type walker struct {
-	objects Objects
-	cache   *repo.Cache
+	objects  Objects
+	partners repo.Resolver
+	cache    *repo.Cache
 	// Blobs and trees of the last two states read, see repo.Cache.
 	blobs, oldBlobs map[string][]byte
 	trees, oldTrees map[string][]entry
@@ -80,9 +81,9 @@ type walker struct {
 type entry struct{ mode, name, id string }
 
 // Walk judges all commits that lead to head.
-func Walk(objects Objects, head string) (*History, error) {
+func Walk(objects Objects, head string, partners repo.Resolver) (*History, error) {
 	w := &walker{
-		objects: objects, cache: repo.NewCache(), blobs: map[string][]byte{},
+		objects: objects, partners: partners, cache: repo.NewCache(), blobs: map[string][]byte{},
 		trees: map[string][]entry{}, states: map[string]*state{},
 		entries: map[string][]uint32{}, numbers: map[string]uint32{},
 	}
@@ -346,7 +347,7 @@ func (w *walker) state(tree string) (*state, error) {
 			return nil, err
 		}
 	}
-	r, errs, err := repo.Validate(snap, keys, w.cache)
+	r, errs, err := repo.Validate(snap, keys, w.cache, w.partners)
 	switch {
 	case errors.Is(err, repo.ErrSpecVersion):
 		// Not a state this implementation can judge, so never a reference.

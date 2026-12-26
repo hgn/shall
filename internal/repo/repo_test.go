@@ -93,7 +93,7 @@ func appendixSnapshot(t *testing.T) Snapshot {
 
 func load(t *testing.T, snap Snapshot) (*Repository, []Finding, []Finding) {
 	t.Helper()
-	r, errs, notices, err := Load(snap)
+	r, errs, notices, err := Load(snap, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +101,7 @@ func load(t *testing.T, snap Snapshot) (*Repository, []Finding, []Finding) {
 }
 
 func TestAppendixCanonicalJSON(t *testing.T) {
+	t.Parallel()
 	b := appendix(t)
 	var errs []string
 	m, _ := parseTOML([]byte(b[0]), "content", &errs)
@@ -137,6 +138,7 @@ func TestAppendixCanonicalJSON(t *testing.T) {
 }
 
 func TestAppendixRepository(t *testing.T) {
+	t.Parallel()
 	snap := appendixSnapshot(t)
 	r, errs, notices := load(t, snap)
 	if len(errs) > 0 || len(notices) > 0 {
@@ -198,6 +200,7 @@ func codes(findings []Finding) []string {
 }
 
 func TestCheckFindsDamage(t *testing.T) {
+	t.Parallel()
 	file := RequirementPath(refiningID)
 	version := VersionPath(refiningID, oldVersion)
 	replace := func(path, old, new string) func(Snapshot) {
@@ -309,6 +312,7 @@ func TestCheckFindsDamage(t *testing.T) {
 }
 
 func TestMergeEntry(t *testing.T) {
+	t.Parallel()
 	req := simple(t, targetID, map[string]any{"text": "base"})
 	date := req.Log[0].Date
 	next := func(prev []string, set map[string]any) Entry {
@@ -339,6 +343,7 @@ func TestMergeEntry(t *testing.T) {
 }
 
 func TestEncodeStrings(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{
 		"plain", `quote " and \ backslash`, "two\nlines", "\"\"\"\nquotes\"\"\"", "tab\there",
 		"ends with quote\nx\"", "a\n\nb\\", "Umlaut ä, degree °C",
@@ -355,6 +360,7 @@ func TestEncodeStrings(t *testing.T) {
 }
 
 func TestNormalize(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, in, want string
 		fails          bool
@@ -409,6 +415,7 @@ func reseal(t *testing.T, s Snapshot, change func(*Requirement)) {
 }
 
 func TestAttachmentRoundTrip(t *testing.T) {
+	t.Parallel()
 	data := []byte("\x89PNG\r\n\x00")
 	a := Attachment{Name: "mockup", Type: "image/png", Hash: FileHash(data),
 		Description: "two\nlines \"quoted\""}
@@ -452,6 +459,7 @@ func TestAttachmentRoundTrip(t *testing.T) {
 }
 
 func TestAttributeRules(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		line string
 		ok   bool
@@ -463,7 +471,10 @@ func TestAttributeRules(t *testing.T) {
 		{"docs/** filter=lfs", true},
 		{"*.toml -text -filter", true},
 		{"requirements/ text", true}, // a directory pattern matches no file
-		{"* !eol", true},
+		{"* !eol", false},
+		{"* !diff", true},
+		{"* ident", false},
+		{"*.toml -ident", true},
 		{"* text", false},
 		{"* text=auto", false},
 		{"* !text", false},

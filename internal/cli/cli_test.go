@@ -22,27 +22,47 @@ type sandbox struct {
 	stdin string
 }
 
-// newSandbox isolates Git from the user's configuration and from any repository
-// the test itself may be run from.
-func newSandbox(t *testing.T) *sandbox {
-	t.Helper()
+// TestMain isolates Git from the user's configuration and from any repository
+// the tests may be run from. It is done once, so that tests can run in parallel.
+func TestMain(m *testing.M) {
 	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
 		"GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"} {
-		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
-	tmp := t.TempDir()
+	// The test binary also serves as shall, for tests with real processes.
+	if os.Getenv("SHALL_TEST_MAIN") != "" {
+		dir, err := os.Getwd()
+		if err != nil {
+			panic(err)
+		}
+		os.Exit(Run(context.Background(), Env{Dir: dir, Stdin: os.Stdin, Stdout: os.Stdout,
+			Stderr: os.Stderr, Getenv: os.Getenv}, os.Args[1:]))
+	}
+	for _, k := range []string{"GIT_EDITOR", "VISUAL", "EDITOR", "SHALL_AGENT"} {
+		os.Unsetenv(k)
+	}
+	home, err := os.MkdirTemp("", "shall-test-home-")
+	if err != nil {
+		panic(err)
+	}
 	for k, v := range map[string]string{
-		"HOME": tmp, "XDG_CONFIG_HOME": tmp, "GIT_CONFIG_GLOBAL": os.DevNull,
-		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": tmp,
+		"HOME": home, "XDG_CONFIG_HOME": home, "GIT_CONFIG_GLOBAL": os.DevNull,
+		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": os.TempDir(),
 		// Sample hooks of a template directory would only cost inodes.
 		"GIT_TEMPLATE_DIR": "",
 		"GIT_AUTHOR_NAME":  "Test", "GIT_AUTHOR_EMAIL": "test@example.org",
 		"GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.org",
 	} {
-		t.Setenv(k, v)
+		os.Setenv(k, v)
 	}
-	return &sandbox{t: t, dir: filepath.Join(tmp, "repo"), env: map[string]string{}}
+	code := m.Run()
+	os.RemoveAll(home)
+	os.Exit(code)
+}
+
+func newSandbox(t *testing.T) *sandbox {
+	t.Helper()
+	return &sandbox{t: t, dir: filepath.Join(t.TempDir(), "repo"), env: map[string]string{}}
 }
 
 func initialized(t *testing.T) *sandbox {
@@ -127,7 +147,10 @@ func (s *sandbox) new(text string, more ...string) (id, anchor string) {
 
 func (s *sandbox) git(args ...string) string {
 	s.t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", s.dir}, args...)...).CombinedOutput()
+	// The tests change repositories behind the back of shall on purpose, which
+	// the hooks would stop.
+	out, err := exec.Command("git", append([]string{"-C", s.dir, "-c",
+		"core.hooksPath=/dev/null"}, args...)...).CombinedOutput()
 	if err != nil {
 		s.t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -160,6 +183,7 @@ func (s *sandbox) read(path string) string {
 }
 
 func TestThermostat(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	frost, frostAnchor := s.new("Below 5 °C room temperature the heating turns on.")
 	sensor, sensorAnchor := s.new("The sensor is accurate to 1 °C.")
@@ -239,6 +263,7 @@ func TestThermostat(t *testing.T) {
 }
 
 func TestFailuresLeaveNoTrace(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, aAnchor := s.new("a")
 	b, _ := s.new("b")
@@ -278,11 +303,11 @@ func TestFailuresLeaveNoTrace(t *testing.T) {
 	s.fails("not an option", "list", "--status", "active")
 	s.stdin = "x"
 	s.fails("only be read once", "modify", a, "--rationale", "-", "-m", "-")
-	for _, name := range notImplemented {
-		s.fails("not implemented", name)
-	}
 	s.fails("not implemented", "list", "--filter", "true")
-	s.fails("not implemented", "merge", "--abort")
+	// Gone with shall sync, at least at the top level.
+	for _, name := range []string{"apply", "branch", "merge", "resolve", "fetch", "push", "update"} {
+		s.fails("unknown command", name)
+	}
 	if r := s.json(ExitFailed, "frobnicate"); r.Error == nil {
 		t.Error("no error object")
 	}
@@ -293,6 +318,7 @@ func TestFailuresLeaveNoTrace(t *testing.T) {
 }
 
 func TestParallelWrites(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	var wg sync.WaitGroup
 	for range 4 {
@@ -309,6 +335,7 @@ func TestParallelWrites(t *testing.T) {
 }
 
 func TestDirtyAndPending(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 
@@ -346,6 +373,7 @@ func (s *sandbox) refuseCommits() {
 }
 
 func TestFailedCommitIsRolledBack(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.write("mockup.png", "png")
@@ -361,6 +389,7 @@ func TestFailedCommitIsRolledBack(t *testing.T) {
 }
 
 func TestNothingToChange(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	b, _ := s.new("b")
@@ -389,6 +418,7 @@ func TestNothingToChange(t *testing.T) {
 }
 
 func TestDeclarations(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	s.ok("group", "add", "gui:left")
 	if got := s.git("log", "-1", "--format=%s"); got != "group add gui:left\n" {
@@ -433,6 +463,7 @@ func TestDeclarations(t *testing.T) {
 }
 
 func TestFieldDeclaredLater(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, anchor := s.new("a")
 	s.ok("field", "add", "x-safety", "--type", "boolean", "--default", "false", "--content")
@@ -454,6 +485,7 @@ func TestFieldDeclaredLater(t *testing.T) {
 }
 
 func TestRetiredField(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	s.ok("field", "add", "x-unused", "--type", "string", "--default", "")
 	s.ok("field", "remove", "x-unused")
@@ -515,6 +547,7 @@ func TestStdinAuthorAndAgent(t *testing.T) {
 }
 
 func TestTamperedLog(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	path := repo.RequirementPath(a)
@@ -534,6 +567,7 @@ func TestTamperedLog(t *testing.T) {
 }
 
 func TestPartnerIsNotIgnored(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.write("shall.toml", s.read("shall.toml")+
@@ -549,6 +583,7 @@ func TestPartnerIsNotIgnored(t *testing.T) {
 }
 
 func TestUnknownSpecVersion(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	s.write("shall.toml", "spec-version = \"9\"\n")
 	s.git("commit", "-qam", "future")
@@ -557,6 +592,7 @@ func TestUnknownSpecVersion(t *testing.T) {
 }
 
 func TestAmbiguousPrefix(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	ids := []string{"abcd0000-0000-4000-8000-000000000001", "abcd0000-0000-4000-8000-000000000002"}
 	heads := map[string]string{}
@@ -679,6 +715,7 @@ func TestInit(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
+	t.Parallel()
 	s := newSandbox(t)
 	s.dir = filepath.Dir(s.dir)
 	for _, args := range [][]string{{"--help"}, {"new", "-h"}} {

@@ -19,7 +19,12 @@ import (
 )
 
 // Repo is a Git working tree.
-type Repo struct{ Dir string }
+type Repo struct {
+	Dir string
+	// Unattended keeps Git from asking for a password, which would hang where
+	// nobody can answer.
+	Unattended bool
+}
 
 func (r Repo) run(ctx context.Context, stdin string, args ...string) ([]byte, error) {
 	return r.runEnv(ctx, nil, stdin, args...)
@@ -30,9 +35,8 @@ func (r Repo) runEnv(ctx context.Context, env []string, stdin string, args ...st
 ) {
 	cmd := exec.CommandContext(ctx, "git",
 		append([]string{"-C", r.Dir, "-c", "core.autocrlf=false"}, args...)...)
-	if env != nil {
-		cmd.Env = append(cmd.Environ(), env...)
-	}
+	// The hooks installed by shall let its own commits pass by this variable.
+	cmd.Env = append(append(cmd.Environ(), "SHALL_COMMIT=1"), env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	// Git removes its lock files when it is terminated, but not when it is killed.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
@@ -55,11 +59,11 @@ func (r Repo) line(ctx context.Context, args ...string) (string, error) {
 
 // TopLevel returns the root of the working tree that contains dir.
 func TopLevel(ctx context.Context, dir string) (Repo, error) {
-	top, err := Repo{dir}.line(ctx, "rev-parse", "--show-toplevel")
+	top, err := Repo{Dir: dir}.line(ctx, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return Repo{}, fmt.Errorf("not inside a Git working tree: %w", err)
 	}
-	return Repo{top}, nil
+	return Repo{Dir: top}, nil
 }
 
 // Init creates a Git repository in the existing directory. The object format is
@@ -74,29 +78,44 @@ func (r Repo) ObjectFormat(ctx context.Context) (string, error) {
 	return r.line(ctx, "rev-parse", "--show-object-format")
 }
 
-// Author returns the Git author as "Name <email>" and the author date.
-func (r Repo) Author(ctx context.Context) (string, time.Time, error) {
+// Identity is the author of the next commit.
+type Identity struct {
+	Author string // "Name <email>"
+	Date   time.Time
+	raw    string // the date as Git wrote it, with its time zone
+}
+
+// Env fixes the author date of a commit to the one of the identity.
+func (i Identity) Env() []string { return []string{"GIT_AUTHOR_DATE=@" + i.raw} }
+
+// Author returns the Git author and the author date.
+func (r Repo) Author(ctx context.Context) (Identity, error) {
 	ident, err := r.line(ctx, "var", "GIT_AUTHOR_IDENT")
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("no Git author identity: %w", err)
+		return Identity{}, fmt.Errorf("no Git author identity: %w", err)
 	}
 	end := strings.LastIndexByte(ident, '>')
 	fields := strings.Fields(ident[end+1:])
 	if end < 0 || len(fields) != 2 {
-		return "", time.Time{}, fmt.Errorf("cannot parse the Git identity %q", ident)
+		return Identity{}, fmt.Errorf("cannot parse the Git identity %q", ident)
 	}
 	seconds, err := strconv.ParseInt(fields[0], 10, 64)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("cannot parse the Git date %q: %w", fields[0], err)
+		return Identity{}, fmt.Errorf("cannot parse the Git date %q: %w", fields[0], err)
 	}
-	return ident[:end+1], time.Unix(seconds, 0).UTC(), nil
+	return Identity{Author: ident[:end+1], Date: time.Unix(seconds, 0).UTC(),
+		raw: fields[0] + " " + fields[1]}, nil
 }
 
-const lockTimeout = 10 * time.Second
+// CommonDir returns the Git directory that all worktrees share.
+func (r Repo) CommonDir(ctx context.Context) (string, error) {
+	return r.line(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+}
 
-// Lock keeps other write commands out of the repository until unlock is called.
-func (r Repo) Lock(ctx context.Context) (unlock func(), err error) {
-	dir, err := r.line(ctx, "rev-parse", "--absolute-git-dir")
+// Lock keeps other write commands out of the repository, including those in
+// other worktrees, until unlock is called. waiting is called if it takes long.
+func (r Repo) Lock(ctx context.Context, waiting func()) (unlock func(), err error) {
+	dir, err := r.CommonDir(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -104,8 +123,7 @@ func (r Repo) Lock(ctx context.Context) (unlock func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("open lock file: %w", err)
 	}
-	// Agents work in parallel, so wait a moment for the other command to finish.
-	deadline := time.After(lockTimeout)
+	long := time.After(5 * time.Second)
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
@@ -119,10 +137,9 @@ func (r Repo) Lock(ctx context.Context) (unlock func(), err error) {
 		case <-ctx.Done():
 			f.Close()
 			return nil, ctx.Err()
-		case <-deadline:
-			f.Close()
-			return nil, errors.New("another shall command is writing to this repository")
-		case <-time.After(20 * time.Millisecond):
+		case <-long:
+			waiting()
+		case <-time.After(10 * time.Millisecond):
 		}
 	}
 	return func() { f.Close() }, nil
@@ -288,7 +305,7 @@ func (r Repo) Restore(ctx context.Context, discard bool, paths ...string) error 
 
 // Commit writes the files and commits exactly them. On failure the files and the
 // index are put back as they were.
-func (r Repo) Commit(ctx context.Context, files map[string][]byte, message string) (
+func (r Repo) Commit(ctx context.Context, files map[string][]byte, message string, env []string) (
 	commit string, err error,
 ) {
 	paths := make([]string, 0, len(files))
@@ -365,7 +382,7 @@ func (r Repo) Commit(ctx context.Context, files map[string][]byte, message strin
 	}
 	// Naming the paths keeps anything else that is staged out of the commit.
 	args := append([]string{"commit", "--quiet", "--cleanup=verbatim", "-F", "-", "--"}, paths...)
-	if _, err = r.run(ctx, message, args...); err != nil {
+	if _, err = r.runEnv(ctx, env, message, args...); err != nil {
 		return "", err
 	}
 	committed = true

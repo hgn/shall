@@ -107,6 +107,7 @@ func (s *sandbox) watchOutside() func() {
 }
 
 func TestRecoverUncommitted(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	b, _ := s.new("b")
@@ -168,6 +169,7 @@ func TestRecoverUncommitted(t *testing.T) {
 }
 
 func TestRecoverInvalidCommits(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.unrelated()
@@ -227,6 +229,7 @@ func TestRecoverInvalidCommits(t *testing.T) {
 
 // Symbolic links must never lead recover to files outside of the repository.
 func TestRecoverSymlinks(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{
 		"requirements", "requirements/ID", "shall.toml", "shall.index", ".gitattributes",
 	} {
@@ -280,6 +283,7 @@ func TestRecoverSymlinks(t *testing.T) {
 }
 
 func TestRecoverRefuses(t *testing.T) {
+	t.Parallel()
 	t.Run("repository that is not Shall", func(t *testing.T) {
 		s := newSandbox(t)
 		s.dir = t.TempDir()
@@ -293,7 +297,7 @@ func TestRecoverRefuses(t *testing.T) {
 		s.fails("no commit holds a valid", "recover", "--discard")
 		same(t, "unrelated repository", tree(t, s.dir), before)
 	})
-	t.Run("unknown spec-version is skipped", func(t *testing.T) {
+	t.Run("unknown spec-version", func(t *testing.T) {
 		s := initialized(t)
 		good := strings.TrimSpace(s.git("rev-parse", "HEAD"))
 		config := s.read("shall.toml")
@@ -301,6 +305,12 @@ func TestRecoverRefuses(t *testing.T) {
 		s.fails("--discard", "recover")
 		s.git("commit", "-qam", "future")
 		s.fails("unknown spec-version", "list")
+		// An old tool must not take back the work of a newer one.
+		s.fails("unknown spec-version", "recover")
+		s.fails("unknown spec-version", "recover", "--history", "--discard")
+		// An earlier commit of an unknown version is skipped.
+		s.write("shall.toml", config+"junk\n")
+		s.git("commit", "-qam", "back, but broken")
 		if r := s.json(ExitOK, "recover"); r.Restored != good || r.Commit == nil {
 			t.Errorf("%+v", r)
 		}
@@ -336,6 +346,7 @@ func TestRecoverRefuses(t *testing.T) {
 
 // The damage that only the index reveals.
 func TestRecoverWhatTheIndexReveals(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	before := s.read(repo.RequirementPath(a))
@@ -392,6 +403,7 @@ func TestRecoverWhatTheIndexReveals(t *testing.T) {
 }
 
 func TestRecoverDryRunKeepsUncommitted(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	s.write("requirements/x", "x")
 	s.write("shall.index", "junk")

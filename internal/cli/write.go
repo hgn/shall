@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"shall/internal/gitx"
+	"shall/internal/partner"
 	"shall/internal/repo"
 )
 
@@ -24,10 +25,16 @@ type mutation struct {
 	snap  repo.Snapshot
 	files map[string][]byte
 
-	author  string
-	agent   string
-	date    time.Time
-	message string
+	identity gitx.Identity
+	author   string
+	agent    string
+	date     time.Time
+	message  string
+
+	git      gitx.Repo
+	partners *partner.Store
+	// batch collects the changes of several operations, see runApply.
+	batch *batch
 
 	changed []change
 	heads   map[string]string // the new head of the log of every changed requirement
@@ -65,28 +72,67 @@ func (in *invocation) message(required bool) (string, error) {
 	return m, err
 }
 
+// open prepares a command that writes: it takes the lock and reads the
+// repository, which has to be clean.
+func (in *invocation) open(ctx context.Context) (git gitx.Repo, unlock func(), err error) {
+	if git, err = root(ctx, in.env); err != nil {
+		return git, nil, err
+	}
+	if unlock, err = in.lock(ctx, git); err != nil {
+		return git, nil, err
+	}
+	if err = checkClean(ctx, git, scope...); err != nil {
+		unlock()
+		return git, nil, err
+	}
+	return git, unlock, nil
+}
+
+func (in *invocation) lock(ctx context.Context, git gitx.Repo) (func(), error) {
+	told := false
+	return git.Lock(ctx, func() {
+		if !told {
+			told = true
+			fmt.Fprintln(in.env.Stderr, "shall: waiting for another shall command")
+		}
+	})
+}
+
+// author fills in who makes the change and when.
+func (in *invocation) author(ctx context.Context, git gitx.Repo, m *mutation) (err error) {
+	if m.identity, err = git.Author(ctx); err != nil {
+		return err
+	}
+	m.date = m.identity.Date
+	if m.author, err = repo.Normalize(m.identity.Author); err != nil {
+		return failf("Git author: %v", err)
+	}
+	if m.agent, err = repo.Normalize(in.env.Getenv("SHALL_AGENT")); err != nil {
+		return failf("SHALL_AGENT: %v", err)
+	}
+	return nil
+}
+
 // write runs mutate on a clean, valid repository and commits the result if it
 // still passes the checks.
 func (in *invocation) write(ctx context.Context, message string,
 	mutate func(*mutation) error) (*outcome, error) {
 
-	git, err := root(ctx, in.env)
-	if err != nil {
-		return nil, err
-	}
-	unlock, err := git.Lock(ctx)
+	git, unlock, err := in.open(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	if err := checkClean(ctx, git, scope...); err != nil {
+	store, err := partner.Open(ctx, git)
+	if err != nil {
 		return nil, err
 	}
+	resolver := store.Resolver(ctx)
 	snap, err := repo.ReadDir(git.Dir)
 	if err != nil {
 		return nil, err
 	}
-	before, errs, _, err := repo.Load(snap)
+	before, errs, _, err := repo.Load(snap, resolver)
 	if err != nil {
 		return nil, err
 	}
@@ -96,16 +142,10 @@ func (in *invocation) write(ctx context.Context, message string,
 	}
 
 	m := &mutation{repo: before, snap: snap, files: map[string][]byte{}, message: message,
-		heads:   map[string]string{},
+		heads: map[string]string{}, git: git, partners: store,
 		refusal: "the result would be invalid, nothing was changed"}
-	if m.author, m.date, err = git.Author(ctx); err != nil {
+	if err := in.author(ctx, git, m); err != nil {
 		return nil, err
-	}
-	if m.author, err = repo.Normalize(m.author); err != nil {
-		return nil, failf("Git author: %v", err)
-	}
-	if m.agent, err = repo.Normalize(in.env.Getenv("SHALL_AGENT")); err != nil {
-		return nil, failf("SHALL_AGENT: %v", err)
 	}
 	if err := mutate(m); err != nil {
 		return nil, err
@@ -119,7 +159,7 @@ func (in *invocation) write(ctx context.Context, message string,
 
 	after := maps.Clone(snap)
 	maps.Copy(after, m.files)
-	result, errs, notices, err := repo.Load(after)
+	result, errs, notices, err := repo.Load(after, resolver)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +178,7 @@ func (in *invocation) write(ctx context.Context, message string,
 			out.notices = append(out.notices, n)
 		}
 	}
-	out.commit, err = git.Commit(ctx, m.files, in.commitMessage(message))
+	out.commit, err = git.Commit(ctx, m.files, in.commitMessage(message), m.identity.Env())
 	return out, err
 }
 
@@ -172,45 +212,15 @@ func checkClean(ctx context.Context, git gitx.Repo, paths ...string) error {
 // put records the new state of a requirement and appends the log entry that
 // leads to it. old is nil for a new requirement.
 func (m *mutation) put(old, cur *repo.Requirement) error {
-	entry := repo.Entry{
-		Prev: []string{}, Version: cur.Version(), Date: m.date,
-		Author: m.author, Agent: m.agent, Message: m.message,
-		Set: map[string]any{},
+	if m.batch != nil {
+		m.batch.put(m.repo, old, cur)
+		return nil
 	}
-	set := func(key string, v any, changed bool) {
-		if old == nil || changed {
-			entry.Set[key] = v
-		}
-	}
-	var prev repo.Requirement
+	entry := repo.NewEntry(old, cur)
+	entry.Date, entry.Author, entry.Agent, entry.Message = m.date, m.author, m.agent, m.message
 	if old != nil {
-		prev = *old
 		entry.Prev = []string{old.Log[len(old.Log)-1].ID}
 	}
-	set("status", cur.Status, cur.Status != prev.Status)
-	set("group", stringList(cur.Group), !slices.Equal(cur.Group, prev.Group))
-	set("labels", stringList(cur.Labels), !slices.Equal(cur.Labels, prev.Labels))
-	set("rationale", cur.Rationale, cur.Rationale != prev.Rationale)
-	// A new requirement has no attachments, and a missing list equals an empty one.
-	if !slices.Equal(cur.Attachments, prev.Attachments) {
-		entry.Set["attachment"] = repo.AttachmentList(cur.Attachments)
-	}
-	for k, v := range cur.Fields {
-		p, had := prev.Fields[k]
-		set(k, v, !had || p != v)
-	}
-	for _, l := range cur.Links {
-		if !slices.Contains(prev.Links, l) {
-			entry.LinkAdd = append(entry.LinkAdd, l.String())
-		}
-	}
-	for _, l := range prev.Links {
-		if !slices.Contains(cur.Links, l) {
-			entry.LinkRemove = append(entry.LinkRemove, l.String())
-		}
-	}
-	slices.Sort(entry.LinkAdd)
-	slices.Sort(entry.LinkRemove)
 
 	c := change{ID: cur.ID, To: cur.Version(), Status: cur.Status}
 	if old != nil {
@@ -237,14 +247,6 @@ func (m *mutation) put(old, cur *repo.Requirement) error {
 	m.changed = append(m.changed, c)
 	m.heads[cur.ID] = id
 	return nil
-}
-
-func stringList(s []string) []any {
-	l := []any{}
-	for _, v := range s {
-		l = append(l, v)
-	}
-	return l
 }
 
 func parseScalar(typ, value string) (any, error) {
@@ -378,6 +380,7 @@ func writeResult(o *outcome, show bool) *result {
 	res := newResult()
 	res.json["commit"] = commitValue(o.commit)
 	res.json["changed"] = append([]change{}, o.changed...)
+	res.remind = true
 	for _, c := range o.changed {
 		if !show {
 			break
@@ -426,23 +429,60 @@ func (in *invocation) nothingToDo(o *outcome) {
 }
 
 func runNew(ctx context.Context, in *invocation) (*result, error) {
-	const form = "new --text <text> [<field option>]... -m <message>"
-	if err := in.wantArgs(0, 0, form); err != nil {
+	return in.operate(ctx, operations["new"])
+}
+
+// operation is a command that changes requirements. prepare reads the command
+// line, the function it returns makes the change.
+type operation struct {
+	prepare func(*invocation) (func(*mutation) error, error)
+	show    bool // the text output names the changed requirements
+}
+
+var operations map[string]operation
+
+func init() {
+	operations = map[string]operation{
+		"new":    {prepareNew, true},
+		"modify": {prepareModify, true},
+		"link":   {prepareLink, false},
+		"unlink": {prepareUnlink, false},
+		"attach": {prepareAttach, true},
+		"detach": {prepareDetach, true},
+	}
+}
+
+func (in *invocation) operate(ctx context.Context, op operation) (*result, error) {
+	apply, err := op.prepare(in)
+	if err != nil {
 		return nil, err
 	}
 	message, err := in.message(true)
 	if err != nil {
 		return nil, err
 	}
+	o, err := in.write(ctx, message, apply)
+	if err != nil {
+		return nil, err
+	}
+	in.nothingToDo(o)
+	return writeResult(o, op.show), nil
+}
+
+func prepareNew(in *invocation) (func(*mutation) error, error) {
+	const form = "new --text <text> [<field option>]... -m <message>"
+	if err := in.wantArgs(0, 0, form); err != nil {
+		return nil, err
+	}
 	if !in.has("--text") {
 		return nil, failf("usage: shall %s", form)
 	}
-	o, err := in.write(ctx, message, func(m *mutation) error {
+	return func(m *mutation) error {
 		req := &repo.Requirement{
 			ID: newUUID(), Status: "draft", Group: []string{}, Labels: []string{},
 			Fields: map[string]any{}, Content: map[string]any{},
 		}
-		if m.repo.Requirements[req.ID] != nil {
+		if m.repo.Lookup(req.ID) != nil {
 			return errors.New("the random ID is already in use, try again")
 		}
 		for name, f := range m.repo.Config.Fields {
@@ -458,11 +498,7 @@ func runNew(ctx context.Context, in *invocation) (*result, error) {
 			return err
 		}
 		return m.put(nil, req)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return writeResult(o, true), nil
+	}, nil
 }
 
 // current resolves the first argument of modify, link and unlink. An anchor
@@ -479,7 +515,21 @@ func current(r *repo.Repository, arg string) (*repo.Requirement, error) {
 	return req, nil
 }
 
+// writable is current for a requirement that is to be changed.
+func writable(r *repo.Repository, arg string) (*repo.Requirement, error) {
+	req, err := current(r, arg)
+	if err == nil && r.Requirements[req.ID] == nil {
+		err = failf("%s belongs to the partner %q, it is read-only", r.ShortID(req.ID),
+			r.Foreign[req.ID].Partner)
+	}
+	return req, err
+}
+
 func runModify(ctx context.Context, in *invocation) (*result, error) {
+	return in.operate(ctx, operations["modify"])
+}
+
+func prepareModify(in *invocation) (func(*mutation) error, error) {
 	const form = "modify <id> <field option>... -m <message>"
 	if err := in.wantArgs(1, 1, form); err != nil {
 		return nil, err
@@ -487,12 +537,8 @@ func runModify(ctx context.Context, in *invocation) (*result, error) {
 	if len(in.givenFields()) == 0 {
 		return nil, failf("usage: shall %s", form)
 	}
-	message, err := in.message(true)
-	if err != nil {
-		return nil, err
-	}
-	o, err := in.write(ctx, message, func(m *mutation) error {
-		old, err := current(m.repo, in.args[0])
+	return func(m *mutation) error {
+		old, err := writable(m.repo, in.args[0])
 		if err != nil {
 			return err
 		}
@@ -501,23 +547,26 @@ func runModify(ctx context.Context, in *invocation) (*result, error) {
 			return err
 		}
 		return m.put(old, req)
-	})
-	if err != nil {
-		return nil, err
-	}
-	in.nothingToDo(o)
-	return writeResult(o, true), nil
+	}, nil
 }
 
 func runLink(ctx context.Context, in *invocation) (*result, error) {
-	return in.changeLink(ctx, false)
+	return in.operate(ctx, operations["link"])
 }
 
 func runUnlink(ctx context.Context, in *invocation) (*result, error) {
-	return in.changeLink(ctx, true)
+	return in.operate(ctx, operations["unlink"])
 }
 
-func (in *invocation) changeLink(ctx context.Context, remove bool) (*result, error) {
+func prepareLink(in *invocation) (func(*mutation) error, error) {
+	return in.changeLink(false)
+}
+
+func prepareUnlink(in *invocation) (func(*mutation) error, error) {
+	return in.changeLink(true)
+}
+
+func (in *invocation) changeLink(remove bool) (func(*mutation) error, error) {
 	if err := in.wantArgs(3, 3, in.name+" <id> <type> <id> -m <message>"); err != nil {
 		return nil, err
 	}
@@ -525,12 +574,8 @@ func (in *invocation) changeLink(ctx context.Context, remove bool) (*result, err
 	if !slices.Contains(repo.LinkTypes, typ) {
 		return nil, failf("unknown link type %q, use %s", typ, strings.Join(repo.LinkTypes, ", "))
 	}
-	message, err := in.message(true)
-	if err != nil {
-		return nil, err
-	}
-	o, err := in.write(ctx, message, func(m *mutation) error {
-		old, err := current(m.repo, in.args[0])
+	return func(m *mutation) error {
+		old, err := writable(m.repo, in.args[0])
 		if err != nil {
 			return err
 		}
@@ -566,12 +611,7 @@ func (in *invocation) changeLink(ctx context.Context, remove bool) (*result, err
 			req.Links[i] = link
 		}
 		return m.put(old, req)
-	})
-	if err != nil {
-		return nil, err
-	}
-	in.nothingToDo(o)
-	return writeResult(o, false), nil
+	}, nil
 }
 
 // declaration runs group, label and field. apply returns false if the
@@ -628,6 +668,7 @@ func (in *invocation) declarationWith(ctx context.Context, key string,
 	in.nothingToDo(o)
 	view(&o.repo.Config, res)
 	res.text.Reset()
+	res.remind = true
 	res.json["commit"] = commitValue(o.commit)
 	return res, nil
 }
@@ -915,7 +956,7 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	if err := sameFormat(git); err != nil {
 		return nil, err
 	}
-	unlock, err := git.Lock(ctx)
+	unlock, err := in.lock(ctx, git)
 	if err != nil {
 		return nil, err
 	}
@@ -929,7 +970,7 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 		return nil, failf("%s exists already, but there is no %s",
 			repo.RequirementsDir, repo.ConfigFile)
 	}
-	if _, _, err := git.Author(ctx); err != nil {
+	if _, err := git.Author(ctx); err != nil {
 		return nil, err
 	}
 	attributes, err := extendAttributes(filepath.Join(dir, repo.AttributesFile))
@@ -943,18 +984,19 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 		repo.AttributesFile: attributes,
 	}
 	// Rules of the user's own may conflict with the required one.
-	_, errs, _, err := repo.Load(files)
+	_, errs, _, err := repo.Load(files, nil)
 	if err != nil {
 		return nil, err
 	}
 	if len(errs) > 0 {
 		return nil, &failure{message: "nothing was changed", errors: errs}
 	}
-	commit, err := git.Commit(ctx, files, in.commitMessage(message))
+	commit, err := git.Commit(ctx, files, in.commitMessage(message), nil)
 	if err != nil {
 		return nil, err
 	}
 	res.json["commit"] = commit
+	in.installHooks(ctx, git)
 	return res, nil
 }
 
@@ -979,4 +1021,15 @@ func extendAttributes(path string) ([]byte, error) {
 		data = append(data, '\n')
 	}
 	return append(data, repo.AttributesLine+"\n"...), nil
+}
+
+// installHooks is a safety net, so that a failure is not one of the command.
+func (in *invocation) installHooks(ctx context.Context, git gitx.Repo) {
+	skipped, err := git.InstallHooks(ctx)
+	if err != nil {
+		skipped = []string{"hooks not installed: " + err.Error()}
+	}
+	for _, s := range skipped {
+		fmt.Fprintln(in.env.Stderr, "shall:", s)
+	}
 }

@@ -3,21 +3,24 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
 	"shall/internal/gitx"
+	"shall/internal/partner"
 	"shall/internal/repo"
 )
 
 // validAt reports whether the commit holds a repository without errors, not
 // counting partners that have not been fetched.
-func validAt(ctx context.Context, git gitx.Repo, commit string) (bool, error) {
+func validAt(ctx context.Context, git gitx.Repo, commit string,
+	partners repo.Resolver) (bool, error) {
 	snap, err := git.Tree(ctx, commit, scope...)
 	if err != nil {
 		return false, err
 	}
-	_, errs, _, err := repo.Load(snap)
+	_, errs, _, err := repo.Load(snap, partners)
 	// A version this implementation does not know is not one to return to.
 	if errors.Is(err, repo.ErrSpecVersion) {
 		return false, nil
@@ -32,8 +35,13 @@ func validAt(ctx context.Context, git gitx.Repo, commit string) (bool, error) {
 
 // validTarget returns the position of the newest commit without errors.
 func validTarget(ctx context.Context, git gitx.Repo, commits []string) (int, error) {
+	store, err := partner.Open(ctx, git)
+	if err != nil {
+		return 0, err
+	}
+	partners := store.Resolver(ctx)
 	for i, c := range commits {
-		ok, err := validAt(ctx, git, c)
+		ok, err := validAt(ctx, git, c, partners)
 		if err != nil {
 			return 0, err
 		}
@@ -92,13 +100,21 @@ func runRecover(ctx context.Context, in *invocation) (*result, error) {
 	if !git.HasCommits(ctx) {
 		return nil, failf("not a Shall repository, there are no commits")
 	}
-	unlock, err := git.Lock(ctx)
+	unlock, err := in.lock(ctx, git)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
 	if err := git.CheckPending(ctx); err != nil {
 		return nil, err
+	}
+	// An old tool must not take back the work of a newer one.
+	head, err := git.Tree(ctx, "HEAD", repo.ConfigFile)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, _, err := repo.Load(head, nil); errors.Is(err, repo.ErrSpecVersion) {
+		return nil, fmt.Errorf("the current commit: %w", err)
 	}
 	discard, dryRun := in.has("--discard"), in.has("--dry-run")
 	changes, err := git.Changes(ctx, scope...)
@@ -155,6 +171,7 @@ func runRecover(ctx context.Context, in *invocation) (*result, error) {
 	}
 
 	res := newResult()
+	res.remind = true
 	if incomplete {
 		n := newFinding("history-incomplete",
 			"the history is cut off, only what is there was compared")

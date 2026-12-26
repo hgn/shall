@@ -37,13 +37,18 @@ func match(kind, prefix string, candidates []string) (string, error) {
 		kind, prefix, strings.Join(found, "\n  "))
 }
 
-// ResolveID expands a short requirement ID.
+// ResolveID expands a short requirement ID, of a partner's requirement too.
 func (r *Repository) ResolveID(prefix string) (*Requirement, error) {
-	id, err := match("requirement ID", prefix, r.IDs())
+	id, err := MatchID(prefix, r.AllIDs())
 	if err != nil {
 		return nil, err
 	}
-	return r.Requirements[id], nil
+	return r.Lookup(id), nil
+}
+
+// MatchID returns the only ID of the candidates that starts with prefix.
+func MatchID(prefix string, candidates []string) (string, error) {
+	return match("requirement ID", prefix, candidates)
 }
 
 // Resolve expands an ID or anchor. The version is empty for a bare ID.
@@ -75,12 +80,12 @@ func shortest(s string, candidates []string) string {
 }
 
 // ShortID abbreviates a requirement ID for text output.
-func (r *Repository) ShortID(id string) string { return shortest(id, r.IDs()) }
+func (r *Repository) ShortID(id string) string { return shortest(id, r.AllIDs()) }
 
 // ShortVersion abbreviates a version of the given requirement.
 func (r *Repository) ShortVersion(id, version string) string {
 	var candidates []string
-	if req := r.Requirements[id]; req != nil {
+	if req := r.Lookup(id); req != nil {
 		candidates = req.LogVersions()
 	}
 	return shortest(version, candidates)

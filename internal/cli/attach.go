@@ -103,13 +103,13 @@ func put(list []repo.Attachment, a repo.Attachment) []repo.Attachment {
 }
 
 func runAttach(ctx context.Context, in *invocation) (*result, error) {
+	return in.operate(ctx, operations["attach"])
+}
+
+func prepareAttach(in *invocation) (func(*mutation) error, error) {
 	const form = "attach <id> <file> --description <text> [--content] [--name <name>] " +
 		"[--type <type>] -m <message>"
 	if err := in.wantArgs(2, 2, form); err != nil {
-		return nil, err
-	}
-	message, err := in.message(true)
-	if err != nil {
 		return nil, err
 	}
 	attachment, data, err := in.attachmentRequest(in.args[1])
@@ -117,8 +117,8 @@ func runAttach(ctx context.Context, in *invocation) (*result, error) {
 		return nil, err
 	}
 	binding := in.has("--content")
-	o, err := in.write(ctx, message, func(m *mutation) error {
-		old, err := current(m.repo, in.args[0])
+	return func(m *mutation) error {
+		old, err := writable(m.repo, in.args[0])
 		if err != nil {
 			return err
 		}
@@ -133,34 +133,29 @@ func runAttach(ctx context.Context, in *invocation) (*result, error) {
 			return failf("%q is a binding attachment, detach it first or add --content",
 				attachment.Name)
 		case binding:
-			repo.SetContentAttachments(req.Content, put(content, attachment))
+			repo.SetContentAttachments(req.Content, put(slices.Clone(content), attachment))
 		default:
-			req.Attachments = put(req.Attachments, attachment)
+			req.Attachments = put(slices.Clone(req.Attachments), attachment)
 		}
 		// A file in attachments/ is never written twice.
 		if _, ok := req.Files[attachment.Hash]; !ok {
 			m.files[repo.AttachmentPath(req.ID, attachment.Hash)] = data
 		}
 		return m.put(old, req)
-	})
-	if err != nil {
-		return nil, err
-	}
-	in.nothingToDo(o)
-	return writeResult(o, true), nil
+	}, nil
 }
 
 func runDetach(ctx context.Context, in *invocation) (*result, error) {
+	return in.operate(ctx, operations["detach"])
+}
+
+func prepareDetach(in *invocation) (func(*mutation) error, error) {
 	if err := in.wantArgs(2, 2, "detach <id> <name> -m <message>"); err != nil {
 		return nil, err
 	}
-	message, err := in.message(true)
-	if err != nil {
-		return nil, err
-	}
 	name := in.args[1]
-	o, err := in.write(ctx, message, func(m *mutation) error {
-		old, err := current(m.repo, in.args[0])
+	return func(m *mutation) error {
+		old, err := writable(m.repo, in.args[0])
 		if err != nil {
 			return err
 		}
@@ -170,13 +165,8 @@ func runDetach(ctx context.Context, in *invocation) (*result, error) {
 		}
 		req := old.Clone()
 		repo.SetContentAttachments(req.Content,
-			slices.DeleteFunc(repo.ContentAttachments(req.Content), named(name)))
+			slices.DeleteFunc(slices.Clone(repo.ContentAttachments(req.Content)), named(name)))
 		req.Attachments = slices.DeleteFunc(req.Attachments, named(name))
 		return m.put(old, req)
-	})
-	if err != nil {
-		return nil, err
-	}
-	in.nothingToDo(o)
-	return writeResult(o, true), nil
+	}, nil
 }

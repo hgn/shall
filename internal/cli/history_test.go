@@ -19,7 +19,7 @@ func (s *sandbox) forge(id string) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	r, _, _, err := repo.Load(snap)
+	r, _, _, err := repo.Load(snap, nil)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -63,6 +63,7 @@ func (s *sandbox) head() string {
 }
 
 func TestHistoryForgery(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.ok("modify", a, "--status", "active", "-m", "m")
@@ -107,6 +108,7 @@ func TestHistoryForgery(t *testing.T) {
 }
 
 func TestHistoryOrdinaryRecover(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.write(repo.RequirementPath(a), "junk")
@@ -123,6 +125,7 @@ func TestHistoryOrdinaryRecover(t *testing.T) {
 }
 
 func TestHistoryMissingRequirement(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	b, _ := s.new("b")
@@ -152,6 +155,7 @@ func TestHistoryMissingRequirement(t *testing.T) {
 }
 
 func TestHistoryHandMadeMerge(t *testing.T) {
+	t.Parallel()
 	t.Run("one side of a requirement dropped", func(t *testing.T) {
 		s := initialized(t)
 		a, _ := s.new("a")
@@ -194,6 +198,7 @@ func TestHistoryHandMadeMerge(t *testing.T) {
 }
 
 func TestHistoryShallow(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.forge(a)
@@ -214,6 +219,7 @@ func TestHistoryShallow(t *testing.T) {
 
 // Behind the cut lies what made the forged commits unsound.
 func TestHistoryShallowAfterRecovery(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.forge(a)
@@ -235,6 +241,7 @@ func TestHistoryShallowAfterRecovery(t *testing.T) {
 }
 
 func TestHistoryBeforeShall(t *testing.T) {
+	t.Parallel()
 	s := newSandbox(t)
 	s.dir = t.TempDir()
 	s.git("init", "-q")
@@ -252,6 +259,7 @@ func TestHistoryBeforeShall(t *testing.T) {
 }
 
 func TestHistoryUnreadableRequirement(t *testing.T) {
+	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
 	s.write(repo.RequirementPath(a), "junk")
@@ -281,7 +289,7 @@ func TestHistoryUsesFewProcesses(t *testing.T) {
 	if code != ExitOK || err != nil {
 		t.Fatal(code, out.String(), err)
 	}
-	if got := strings.Count(string(data), "trace: built-in:"); got < 2 || got > 5 {
+	if got := strings.Count(string(data), "trace: built-in:"); got < 2 || got > 10 {
 		t.Errorf("%d git processes:\n%s", got, data)
 	}
 }
