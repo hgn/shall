@@ -149,8 +149,9 @@ readers.
 | `refs` | SHA-256 of the bytes of `refs.txt` | yes |
 | `remote` | the `remote` tables of `shall.toml`, in the same order | only if there are partners |
 
-For the hash, `date` is a string as in section 5. The name of the directory consists of the day of
-`date` and the first 8 characters of `id`, for example `2027-01-16-4f1c9a2e`.
+`date` is the author date of the commit. For the hash, it is a string as in section 5. The name of
+the directory consists of the day of `date` and the first 8 characters of `id`, for example
+`2027-01-16-4f1c9a2e`.
 
 A snapshot MUST NOT be changed or removed. The declarations in `shall.toml` are not part of it. A
 state from a snapshot may therefore contain a group or label that is no longer declared.
@@ -290,7 +291,8 @@ target = "<uuid>"
 - The target MUST exist.
 - A requirement MUST NOT have two links with the same type and the same target.
 - All links of all types together MUST NOT form a cycle between requirements.
-- Links are stored only at their origin. The opposite direction is computed.
+- Links are stored only at their origin, sorted by type and target. The opposite direction is
+  computed.
 
 A link connects two requirements, not two versions. It always means the current state of its target.
 Whoever needs a fixed state uses a snapshot, see 2.3.
@@ -425,6 +427,9 @@ for the nearest sound ones, so a manipulation does not become the new reference.
 In a history that is cut off, the result is unreliable in both directions: a forgery may lie before
 the cut, and an error may already be repaired there.
 
+A manipulated snapshot that was added as a new one is not found by any check, since there is nothing
+to compare it with.
+
 This comparison only sees the history that is present. That the history itself was rewritten shows
 in every copy that knows the earlier state: `shall sync` checks it, and a commit recorded by
 another project is no longer part of the history.
@@ -504,16 +509,18 @@ fails unless that version is the current one. The target of a link is always giv
 as an anchor.
 
 **Affected requirements.** If a command changes the content of a requirement, or its status to
-`rejected` or `retired`, it reports every requirement that refines it or depends on it with the
-notice `affected`, unless the same command changed the content of that requirement too. This notice
-is not a finding of section 7 and appears only once. `shall diff` finds the same requirements later.
+`rejected` or `retired`, it reports every requirement that is `draft` or `active` and refines it or
+depends on it with the notice `affected`, unless the same command changed the content of that
+requirement too. This notice is not a finding of section 7 and appears only once. `shall diff` finds
+the same requirements later. Changes that arrive with `shall sync`, `shall plumbing merge` or `shall
+remote update` are reported in the same way.
 
 Setting a field to the value it has, or to its default if the requirement lacks it, is no change,
 and neither is adding a link that exists. Removing a link or an attachment that does not exist is an
 error.
 
-**Snapshots.** `shall snapshot new` prints the ID and the name of the new snapshot. It fails if the
-name is already used. Taking a snapshot of an unchanged state is allowed.
+**Snapshots.** `shall snapshot new` prints the directory name and the name of the new snapshot. It
+fails if the name is already used. Taking a snapshot of an unchanged state is allowed.
 
 **Attaching.** `--content` makes the attachment binding. Without `--name`, the name is the file name
 in lowercase, without its extension, with every run of characters not allowed replaced by one hyphen
@@ -531,8 +538,8 @@ changes are taken back; they remain in the Git history. Uncommitted changes make
 unless `--discard` allows it to throw them away. `--dry-run` only shows what would happen. In a
 valid repository there is nothing to commit. With `--history`, `shall recover` looks for the newest
 sound commit according to 7.1 instead of the newest one without errors. This also takes back
-legitimate changes made after a manipulation, which then have to be repeated. The command fails if
-the history is cut off, or if the result would still not be sound.
+legitimate changes and snapshots made after a manipulation, which then have to be repeated. The
+command fails if the history is cut off, or if the result would still not be sound.
 
 ### 8.3 Reading
 
@@ -540,6 +547,7 @@ the history is cut off, or if the result would still not be sound.
 |---|---|
 | `shall show <id or anchor> [--full] [--log] [--versions]` | One requirement with its links in both directions |
 | `shall show <id> --snapshot <snapshot> [--full]` | The same at the time of a snapshot |
+| `shall show <id> --snapshot <snapshot> --attachment <name>` | An attachment at the time of a snapshot |
 | `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>] [--all] [--full]` | All matching requirements, optionally at the time of a snapshot |
 | `shall show <id or anchor> --attachment <name>` | The unchanged bytes of one attachment |
 | `shall diff <anchor> <anchor>` | Differences between two versions |
@@ -558,7 +566,7 @@ the history is cut off, or if the result would still not be sound.
   not match its hash. For an old anchor, the attachments of the old content come first, then the
   current illustrations. If both have an attachment with the requested name, the one in `content` is
   returned.
-- `--group` and `--labels` with an undeclared name are an error.
+- `--group` and `--labels` with an undeclared name are an error, unless the snapshot given uses it.
 - If a requirement that is output has errors, the command MUST report them. It still succeeds. For
   `outdated`, this applies to all requirements named by the anchors.
 - `list` sorts by group, with each group before its subgroups and requirements without a group last,
@@ -614,10 +622,12 @@ did not exist yet is an error for `show`.
 | `new` | Only in the second state |
 | `missing` | Only in the first state |
 | `changed` | In both states, with a different content, different fields or different links |
-| `affected` | In both states with the same content, but in the second one it refines or depends on a requirement whose content differs, or that became `rejected` or `retired` |
+| `affected` | In both states with the same content, but in the second one it is `draft` or `active` and refines or depends on a requirement whose content differs, or that became `rejected` or `retired` |
 
-A requirement can be both `changed` and `affected`. Partners are included when looking for the cause
-of `affected`, but their own differences are not listed.
+A requirement can be both `changed` and `affected`. An argument is taken as a complete snapshot name
+or directory name first, then as an anchor, then as a shortened snapshot ID. For `outdated
+--against`, a snapshot comes before a branch of the same name. Partners are included when looking
+for the cause of `affected`, but their own differences are not listed.
 
 ### 8.4 Outdated anchors
 
@@ -655,7 +665,8 @@ fails.
 
 `shall sync`
 
-1. fetches news from the origin and from all partners,
+1. fetches news from the origin and from all partners, including the partner commits that snapshots
+   name,
 2. merges the branch of the same name at the origin into the current one,
 3. checks the result according to section 7 and compares it with the history according to 7.1, from
    the last common commit on,
@@ -803,7 +814,7 @@ object contains the keys for the command and, if there are any, `notices`:
 | `snapshot new` | `commit`, `snapshot` |
 | `check` | `errors` |
 | `recover` | `discarded`: list of files, `commit`, `restored`: the commit returned to, `taken-back`: list of commits |
-| `outdated` | `compared-with`: commit, `current`: number of current anchors, `outdated`: list |
+| `outdated` | `compared-with`: commit or ID of the snapshot, `current`: number of current anchors, `outdated`: list |
 | `group`, `label`, `field`, `remote` | `groups`, `labels`, `fields` or `remotes` as in `shall.toml` |
 | `sync` | `commit`, `received` and `sent`: numbers of commits, `conflicts` |
 | `plumbing branch` | `current`, `branches` |
