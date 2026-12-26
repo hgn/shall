@@ -1,7 +1,7 @@
 # Shall: requirements for a world where AI does the building
 
 > **Status: design draft.** This describes what we want to build. The exact rules are in the
-> [specification](spec.md), also a draft. There is no `shall` tool yet.
+> [specification](spec.md), also a draft. The `shall` tool in this repository is a prototype.
 
 When AI writes most of the code, and languages like [Rattle](https://github.com/anthropics/rattle)
 can prove that code meets its specification, one question is left: does the specification say what
@@ -9,7 +9,7 @@ was meant? Requirements become the most valuable artifact of a project, yet toda
 documents and tools that were built for human readers and manual upkeep.
 
 **Shall** is an open standard for storing, versioning and connecting requirements. `shall` is its
-command line tool, which people and AI agents use in the same way.
+command line tool, which people and AI agents use alike.
 
 ## Principles
 
@@ -17,6 +17,8 @@ command line tool, which people and AI agents use in the same way.
    systems is fixed. Everything else is left to the project.
 2. **Requirements only.** The system knows requirements and the relations between them. Tests, code
    and hardware are the business of other systems. They point to requirements, never the other way.
+   Whether a requirement is implemented or tested is therefore not recorded here, and neither is the
+   address of a system that knows.
 3. **Deterministic.** The same repository state always gives the same result, without a model.
 4. **No silent rot.** When a requirement changes, everything that relied on the old version shows
    up.

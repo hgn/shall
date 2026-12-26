@@ -623,12 +623,13 @@ there is no origin. The exit code is not affected.
 
 **Rewritten history.** If the newest commit of the branch at the origin does not descend from the
 one fetched before, its history was rewritten. `shall sync` then keeps the earlier state and fails.
-The new state is only accepted with `shall plumbing fetch --accept-rewritten`. For an address that
-is used for the first time, there is no earlier state to compare with. If the newest commit of a
-partner does not descend from the recorded one, its earlier state is kept as well, but the exchange
-continues and the partner is reported with the notice `remote-rewritten`. A partner that cannot be
-reached is reported as `remote-unreachable`. `shall remote update` refuses a commit that is neither
-before nor after the recorded one in the history, unless `--accept-rewritten` is given.
+Rewriting the history of the origin is not supported, and there is no command to accept it. Whoever
+does it anyway has to repair all copies by hand. For an address that is used for the first time,
+there is no earlier state to compare with. If the newest commit of a partner does not descend from
+the recorded one, its earlier state is kept as well, but the exchange continues and the partner is
+reported with the notice `remote-rewritten`. A partner that cannot be reached is reported as
+`remote-unreachable`. `shall remote update` refuses a commit that is neither before nor after the
+recorded one in the history, unless `--accept-rewritten` is given.
 
 ### 8.6 Plumbing
 
@@ -642,7 +643,7 @@ in daily work. `shall --help` SHOULD mention `shall plumbing` in a single line, 
 | `shall plumbing branch` | List branches |
 | `shall plumbing branch <name> [--worktree <directory>]` | Switch to a branch and create it if necessary, optionally in its own worktree |
 | `shall plumbing merge <branch> [--mine <ids>] [--theirs <ids>] [<field option>]... [-m <message>]` | Merge a branch into the current one, with the rules of 8.5. Never asks. |
-| `shall plumbing fetch [--accept-rewritten]` | Step 1 of `shall sync`, for all branches |
+| `shall plumbing fetch` | Step 1 of `shall sync`, for all branches |
 | `shall plumbing push` | Step 4 of `shall sync`. Fails if the origin has news. |
 
 `shall plumbing apply` reads one operation per line: `new`, `modify`, `link`, `unlink`, `attach` or
