@@ -314,7 +314,7 @@ Comparing with a snapshot shows what has to be looked at, for example before the
 
 ```
 $ shall diff release-1.0
-changed   738f51c2  The sensor is accurate to 2 °C.
+changed   738f51c2  (content)  The sensor is accurate to 2 °C.
 affected  37e4c5ad  depends-on 738f51c2
 ```
 
