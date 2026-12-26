@@ -715,10 +715,11 @@ The option `--full` of `show` and `list` adds the rest:
 |---|---|---|---|
 | `id`, `version`, `status` | always | always | |
 | `modified` | always | always | Date of the head of the log, that is, of the last change of any kind |
+| `group`, `labels` | always | always | Empty lists if there are none |
 | `content` | always | always | Complete, including custom fields and binding attachments |
 | `attachment` | always | `--full` | Attachments outside `content` |
 | `links` | always | `--full` | List of `type`, `target` and `state` (`current` or `unresolved`) |
-| `group`, `labels`, `rationale` | `--full` | `--full` | |
+| `rationale` | `--full` | `--full` | |
 | custom fields outside `content` | `--full` | `--full` | All declared ones |
 | `backlinks` | `--full` | `--full` | List of `type`, `source` (ID) and `state` |
 | `log` | `--log` | never | |

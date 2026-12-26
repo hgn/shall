@@ -457,8 +457,8 @@ output says that they exist.
 - **`--json` is for AI agents and programs.** It works with every command, its structure is part of
   the standard, and a JSON Schema describes it exactly.
 - **JSON is short by default.** An agent gets what it needs to work with a requirement: ID, version,
-  status, content, attachments and links. Everything else comes with `--full`. The key `omitted`
-  names what was left out, but only if there is something to see.
+  status, last change, group, labels, content, attachments and links. Everything else comes with
+  `--full`. The key `omitted` names what was left out, but only if there is something to see.
 - **Images must be looked at.** If a requirement has attachments, the output asks to look at them
   and names the commands that write them to files. An agent would otherwise easily overlook them.
 - **IDs and hashes are shortened in text and complete in JSON.** A short form can become ambiguous
@@ -470,6 +470,7 @@ $ shall show 7c2e --json
   "current": true,
   "requirement": {
     "id": "7c2e...", "version": "d93b...", "status": "active",
+    "modified": "2026-12-26T12:05:46Z", "group": ["heating"], "labels": ["hlr"],
     "content": { "text": "Below 6 °C room temperature the heating turns on." },
     "attachment": [],
     "links": [ { "type": "depends-on", "target": "e581...:90be...", "state": "current" } ],
