@@ -44,15 +44,16 @@ requirements/
   3f9a.../
     requirement.toml      current content, fields, links and log
     versions/
-      c41e....toml        superseded content, never changed
+      70c1....toml        superseded content, never changed
     attachments/
       5d1e...             attached files such as pictures, never changed
 ```
 
-IDs and hashes are shortened in all examples. Files always hold them in full.
+Files always hold IDs and hashes in full, as in the following `requirement.toml`. All other examples
+shorten them.
 
 ```toml
-id = "3f9a..."
+id = "3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864"
 status = "active"
 group = ["gui", "left"]
 labels = ["llr"]
@@ -66,16 +67,18 @@ formal-language = "mtl"
 
 [[link]]
 type = "refines"
-target = "b210..."
+target = "b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218"
 
 [[log]]
-id = "e1..."
+id = "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2"
 prev = []
-version = "c41e..."
-link-add = ["refines b210..."]
+version = "70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"
 date = 2026-12-25T18:00:00Z
 author = "Hagen <hagen@example.org>"
 message = "Initial version, 100 ms."
+link-add = [
+    "refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218",
+]
 
 [log.set]
 status = "draft"
@@ -85,18 +88,22 @@ rationale = ""
 x-team = "network"
 
 [[log]]
-id = "e2..."
-prev = ["e1..."]
-version = "77e0..."
+id = "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae"
+prev = [
+    "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2",
+]
+version = "0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9"
 date = 2027-01-14T10:30:00Z
 author = "Hagen <hagen@example.org>"
 agent = "claude-code"
 message = "User tests: input feels sluggish above 60 ms."
 
 [[log]]
-id = "e3..."
-prev = ["e2..."]
-version = "77e0..."
+id = "f2ddd6e9af311dcab8ab97ce392ba72ca35bb370cf3188b8b359a2e0b72d24f0"
+prev = [
+    "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae",
+]
+version = "0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9"
 date = 2027-01-15T19:00:00Z
 author = "Hagen <hagen@example.org>"
 message = "Reviewed against the user tests."
@@ -105,6 +112,19 @@ message = "Reviewed against the user tests."
 status = "active"
 rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
 ```
+
+The file has two parts. Everything before the first `[[log]]` is the **current state**: what the
+requirement says and which fields and links it has now. Everything after it is the **log**, the
+history of how it got there:
+
+- **`[[log]]`** is one change, the oldest first. Each entry records when it was made, by whom and
+  why (`message`), and which version of the content was valid afterwards. The double brackets are
+  TOML for "one more item of a list".
+- **`[log.set]`** belongs to the entry above it and holds the fields that this change set, with
+  their new values. The last entry of the example sets the status to `active` and adds a
+  `rationale`. An entry without `[log.set]`, like the second one, only changed the content or links.
+
+Nobody writes the log by hand. `shall` adds an entry with every change.
 
 ### Identity and version
 
@@ -115,7 +135,7 @@ rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."
   systems use. The bare UUID means the current state, and this is what links use.
 
 The hash is computed from the values, not from the bytes of the file, so formatting and field order
-do not matter. IDs and hashes may be shortened for input and output, as in `3f9a:77e0`. If a short
+do not matter. IDs and hashes may be shortened for input and output, as in `3f9a:0d6e`. If a short
 form is ambiguous, `shall` stops with an error and never guesses.
 
 ### Content
@@ -240,13 +260,13 @@ Replaying the log gives exactly the current fields, links and version. `shall ch
 find changes that bypassed the log.
 
 ```
-*    e5  77e0  50 ms   Hagen        merge: 50 ms, measurements rule out 80 ms
+*    e5  0d6e  50 ms   Hagen        merge: 50 ms, measurements rule out 80 ms
 |\
 | *  e4  88aa  80 ms   claude-code  target hardware does not reach 50 ms
-* |  e3  77e0  50 ms   Hagen        status: active
-* |  e2  77e0  50 ms   claude-code  input feels sluggish above 60 ms
+* |  e3  0d6e  50 ms   Hagen        status: active
+* |  e2  0d6e  50 ms   claude-code  input feels sluggish above 60 ms
 |/
-*    e1  c41e  100 ms  Hagen        initial version
+*    e1  70c1  100 ms  Hagen        initial version
 ```
 
 The log and `versions/` hold the complete history of a requirement in a single checkout. It does not
@@ -304,7 +324,7 @@ it.
 ### Detecting changes from outside
 
 A system that builds on requirements, for example one that manages tests or evidence, records the
-anchor each of its items was made for, such as `3f9a:c41e`. Whether that anchor is still current
+anchor each of its items was made for, such as `3f9a:70c1`. Whether that anchor is still current
 depends only on what it is compared with:
 
 | Question | Compare with |
@@ -315,8 +335,8 @@ depends only on what it is compared with:
 The system passes its anchors to `shall` and gets back those that need attention:
 
 ```
-$ shall outdated --against main 3f9a:c41e b210:9e4f 77d1:02bc
-3f9a:c41e  changed  -> 77e0  "User tests: input feels sluggish above 60 ms."
+$ shall outdated --against main 3f9a:70c1 b210:9e4f 77d1:02bc
+3f9a:70c1  changed  -> 0d6e  "User tests: input feels sluggish above 60 ms."
 77d1:02bc  ended  retired
 1 of 3 current, not listed
 ```
@@ -325,7 +345,7 @@ An anchor needs attention in exactly two cases: the content has a newer version,
 is `rejected` or `retired`. A `draft` is fine, since tests may be written before it becomes
 `active`. Changes to group, labels, `rationale` or links do not affect it.
 
-- The old anchor stays usable. `shall show 3f9a:c41e` still shows the content it stands for.
+- The old anchor stays usable. `shall show 3f9a:70c1` still shows the content it stands for.
 - The reason for the change comes along, which often settles whether a test has to be adapted.
 - The exit code tells whether anything was reported. A CI job can fail on a mismatch with the
   recorded commit and only warn about news on `main`.
