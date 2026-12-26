@@ -409,7 +409,8 @@ another project is no longer part of the history.
 Every write command
 
 1. fails if a file named in section 2 has uncommitted changes, including new files,
-2. checks the whole repository before and after the change and fails if there is an error,
+2. checks the whole repository before and after the change and fails if there is an error other
+   than `remote-missing`,
 3. creates exactly one commit whose message starts with the value of `-m`,
 4. reports the notices about links that start or end at a changed requirement, and the reminder of
    8.5.
@@ -481,7 +482,7 @@ the history is cut off, or if the result would still not be sound.
 | Command | Result |
 |---|---|
 | `shall show <id or anchor> [--all] [--log] [--versions]` | One requirement with its links in both directions |
-| `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--all]` | All matching requirements |
+| `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--ended] [--all]` | All matching requirements |
 | `shall show <id or anchor> --attachment <name>` | The unchanged bytes of one attachment |
 | `shall diff <anchor> <anchor>` | Differences between two versions |
 | `shall check [--history]` | All findings in the whole repository, optionally compared with its history |
@@ -500,7 +501,13 @@ the history is cut off, or if the result would still not be sound.
 - `--group` and `--labels` with an undeclared name are an error.
 - If a requirement that is output has errors, the command MUST report them. It still succeeds. For
   `outdated`, this applies to all requirements named by the anchors.
-- `list` sorts by ID. If several conditions are given, all of them must hold. `--group` includes all
+- `list` sorts by group, with each group before its subgroups and requirements without a group last,
+  and then by ID. It leaves out requirements that are `rejected` or `retired` and says how many of
+  them match, unless `--ended` is given.
+- The text output of `list` is a table with a heading and the columns ID with version, status,
+  group, labels, last change and text. The text is shortened to the width of the terminal. If the
+  output is not a terminal, the width is 100 characters.
+- If several conditions are given, all of them must hold. `--group` includes all
   groups below. `--labels` requires all labels given.
 - `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
   variable `req` is the requirement in the form that `--all` yields in 8.7, without `links`,
@@ -601,9 +608,10 @@ log was rewritten at the origin, `shall sync` names the requirements and fails. 
 over and nothing is sent. The way out is `shall recover --history` followed by `shall sync` in a
 copy that has the manipulated state. Afterwards the other copies accept the origin again and report
 `history-repaired`. `shall clone` makes the same comparison for the whole history. It reports the
-findings but still succeeds, so that the copy can be used for the repair. `remote-missing` does not
-prevent an exchange, it is only reported. A manipulation that is already part of the current branch
-is not noticed here, only by `shall check --history`.
+findings but still succeeds, so that the copy can be used for the repair. `remote-missing` neither
+prevents an exchange nor any other write command, it is only reported. Only a new link to a
+requirement that cannot be found because of it is refused. A manipulation that is already part of
+the current branch is not noticed here, only by `shall check --history`.
 
 **Other files.** Files not named in section 2 are merged by Git. If that yields a conflict,
 `shall sync` fails and names them.
@@ -661,8 +669,13 @@ later operation of the same call replaces is an error.
 
 The default output is short text for people. Its form is not specified, and neither programs nor AI
 agents should rely on it. Their interface is `--json`. It is never turned on implicitly, not even by
-`SHALL_AGENT`, so the same command always has the same output. Text shortens IDs and hashes to a
-prefix that is unique at the time of output and has at least four characters.
+`SHALL_AGENT`, so the same command always has the same output. Text shortens UUIDs to 8 characters
+and all hashes to 4, so an anchor looks like `30d0da34:9ad4`. If that is ambiguous, all UUIDs or all
+hashes of the output are extended to the same length, until each is unique: a UUID in the whole
+repository, a version within its requirement.
+
+All times are in UTC, in every output and regardless of the settings of the computer: in JSON as
+`2026-12-26T12:05:46Z`, in text as `2026-12-26 12:05Z`.
 
 With `--json`, every command writes exactly one JSON object to standard output. The directory
 `schema/` of this standard contains a JSON Schema (draft 2020-12) for the output of each command.
@@ -675,7 +688,7 @@ object contains the keys for the command and, if there are any, `notices`:
 | `new`, `modify`, `link`, `unlink`, `attach`, `detach`, `plumbing apply` | `commit`, `changed`: list of `id`, `from`, `to`, `status` |
 | `show` | `requirement`, `current`: whether the version shown is the current one |
 | `show --attachment` | `attachment` with its keys and `data` in Base64 |
-| `list` | `requirements` |
+| `list` | `requirements`, `ended`: number of matching requirements left out because they are `rejected` or `retired` |
 | `diff` | `from`, `to`: each an `anchor` and the `content` |
 | `check` | `errors` |
 | `recover` | `discarded`: list of files, `commit`, `restored`: the commit returned to, `taken-back`: list of commits |
@@ -700,6 +713,7 @@ The option `--all` of `show` and `list` adds the rest:
 | Key | `show` | `list` | Meaning |
 |---|---|---|---|
 | `id`, `version`, `status` | always | always | |
+| `modified` | always | always | Date of the head of the log, that is, of the last change of any kind |
 | `content` | always | always | Complete, including custom fields and binding attachments |
 | `attachment` | always | `--all` | Attachments outside `content` |
 | `links` | always | `--all` | List of `type`, `target` and `state` (`current` or `unresolved`) |
