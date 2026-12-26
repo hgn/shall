@@ -241,6 +241,19 @@ func (w *walker) lost(sound []*Commit, s *state) []Lost {
 	return out
 }
 
+// Entries returns the log entry IDs of a requirement in the head, and IDs all
+// requirements the head has.
+func (h *History) Entries(id string) []string {
+	var out []string
+	for _, n := range h.walker.entries[h.Head.state.keys[id]] {
+		out = append(out, h.walker.ids[n])
+	}
+	return out
+}
+
+// IDs returns the requirements of the head.
+func (h *History) IDs() []string { return slices.Collect(maps.Keys(h.Head.state.keys)) }
+
 // LostBy reports what a new commit on top of the head with the files of target
 // would still lack. It is only sound if this is empty.
 func (h *History) LostBy(target *Commit) []Lost {

@@ -70,40 +70,42 @@ type list struct {
 	apply        func(*repo.Requirement, []string) // lines that are kept
 }
 
-func attachmentLine(a repo.Attachment, hashLength int) string {
-	return fmt.Sprintf("%s %s %s %s", a.Name, a.Type, repo.Cut(a.Hash, hashLength),
-		quoted(a.Description))
+// attachmentLine is an attachment as one line, hash says how its hash is
+// written.
+func attachmentLine(a repo.Attachment, hash func(string) string) string {
+	return fmt.Sprintf("%s %s %s %s", a.Name, a.Type, hash(a.Hash), quoted(a.Description))
+}
+
+// fileHashes writes the hashes for a file that is read back: at once in a
+// length that keeps all of the conflict apart.
+func fileHashes(mine, theirs *repo.Requirement) func(string) string {
+	var marked []string
+	for _, a := range slices.Concat(repo.ContentAttachments(mine.Content),
+		repo.ContentAttachments(theirs.Content), mine.Attachments, theirs.Attachments) {
+		marked = append(marked, repo.MarkOther(a.Hash))
+	}
+	expand := repo.Expander(marked...)
+	return func(h string) string { return expand(repo.MarkOther(h)) }
 }
 
 // lists returns links and attachments in their line form.
-func lists(mine, theirs *repo.Requirement) []list {
+func lists(mine, theirs *repo.Requirement, hash func(string) string) []list {
 	links := func(req *repo.Requirement) (out []string) {
 		for _, l := range req.Links {
 			out = append(out, l.String())
 		}
 		return out
 	}
-	// The hashes of all lines are equally long, and unique, since the lines are
-	// compared with each other.
-	var hashes []string
-	for _, a := range slices.Concat(repo.ContentAttachments(mine.Content),
-		repo.ContentAttachments(theirs.Content), mine.Attachments, theirs.Attachments) {
-		hashes = append(hashes, a.Hash)
-	}
-	length := repo.ShortHash
-	for _, h := range hashes {
-		length = max(length, repo.UniqueLength(h, hashes, repo.ShortHash))
-	}
 	attachments := func(all []repo.Attachment) (out []string) {
 		for _, a := range all {
-			out = append(out, attachmentLine(a, length))
+			out = append(out, attachmentLine(a, hash))
 		}
 		return out
 	}
 	kept := func(lines []string, of ...[]repo.Attachment) []repo.Attachment {
 		var out []repo.Attachment
 		for _, a := range slices.Concat(of...) {
-			if slices.Contains(lines, attachmentLine(a, length)) && !slices.Contains(out, a) {
+			if slices.Contains(lines, attachmentLine(a, hash)) && !slices.Contains(out, a) {
 				out = append(out, a)
 			}
 		}
@@ -156,7 +158,7 @@ func differences(p *plan, c merge.Conflict) string {
 		row("mine", name, show(mine, name))
 		row("theirs", name, show(theirs, name))
 	}
-	for _, l := range lists(c.Mine, c.Theirs) {
+	for _, l := range lists(c.Mine, c.Theirs, repo.MarkOther) {
 		if sameSet(l.mine, l.theirs) {
 			continue
 		}
@@ -210,7 +212,7 @@ func editorFile(id string, c merge.Conflict) string {
 		fmt.Fprintf(&b, "%s%s\n", heading, name)
 		block(lines(mine[name]), lines(theirs[name]))
 	}
-	for _, l := range lists(c.Mine, c.Theirs) {
+	for _, l := range lists(c.Mine, c.Theirs, fileHashes(c.Mine, c.Theirs)) {
 		if sameSet(l.mine, l.theirs) {
 			continue
 		}
@@ -242,7 +244,7 @@ func parseEdited(text string, c merge.Conflict) (
 ) {
 	mine, theirs := values(c.Mine), values(c.Theirs)
 	names := differing(mine, theirs)
-	all := lists(c.Mine, c.Theirs)
+	all := lists(c.Mine, c.Theirs, fileHashes(c.Mine, c.Theirs))
 	sections := map[string][]string{}
 	current := ""
 	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
@@ -348,7 +350,8 @@ type dialog struct {
 }
 
 func (d *dialog) say(format string, args ...any) {
-	fmt.Fprintf(d.in.env.Stdout, format, args...)
+	text := fmt.Sprintf(format, args...)
+	fmt.Fprint(d.in.env.Stdout, repo.Expander(text)(text))
 }
 
 // readLine reads one line and no further, since an editor may want the rest. It
@@ -477,9 +480,15 @@ func (d *deciding) ask(ctx context.Context, p *plan, conflicts []merge.Conflict)
 		}
 		return false, err
 	}
+	// The short forms are equally long in all conflicts of the dialog.
+	shown := make([]string, len(conflicts))
 	for i, c := range conflicts {
-		ask.say("conflict %d of %d: %s\n%s", i+1, len(conflicts),
+		shown[i] = fmt.Sprintf("conflict %d of %d: %s\n%s", i+1, len(conflicts),
 			p.mine.side.Repo.ShortID(c.ID), differences(p, c))
+	}
+	expand := repo.Expander(shown...)
+	for i, c := range conflicts {
+		ask.say("%s", expand(shown[i]))
 		decision := merge.Decision{}
 	choose:
 		for {

@@ -214,6 +214,7 @@ type Repository struct {
 	// incomplete is set if a partner is missing, so that an unknown link target
 	// may well exist.
 	incomplete bool
+	allIDs     []string
 }
 
 // Foreign is a requirement of a partner, with the declarations it follows.
@@ -254,7 +255,11 @@ func (r *Repository) ConfigOf(id string) *Config {
 }
 
 // AllIDs returns the IDs of the requirements here and at partners, sorted.
+// The result is kept, the requirements do not change their IDs after loading.
 func (r *Repository) AllIDs() []string {
+	if r.allIDs != nil {
+		return r.allIDs
+	}
 	ids := r.IDs()
 	for id := range r.Foreign {
 		if r.Requirements[id] == nil {
@@ -262,6 +267,7 @@ func (r *Repository) AllIDs() []string {
 		}
 	}
 	slices.Sort(ids)
+	r.allIDs = ids
 	return ids
 }
 

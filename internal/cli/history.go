@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"runtime/debug"
 	"slices"
@@ -78,7 +77,7 @@ func incoming(ctx context.Context, git gitx.Repo, commit string, common []string
 	if err != nil {
 		return nil, nil, err
 	}
-	errs, notices = historyFindings(h)
+	errs, notices = historyFindings(ctx, git, h)
 	return errs, notices, nil
 }
 
@@ -91,27 +90,26 @@ func listed(items []string) string {
 	return strings.Join(items, ", ")
 }
 
-// abbreviated shortens hashes to one length that keeps them apart from all
-// others.
-func abbreviated(hashes, among []string) []string {
-	length := repo.ShortHash
-	for _, h := range hashes {
-		length = max(length, repo.UniqueLength(h, among, repo.ShortHash))
+// describeLost names what a state lacks compared with another one.
+func describeLost(h *history.History, l history.Lost) string {
+	among := slices.Concat(l.Entries, h.Entries(l.ID))
+	short := make([]string, len(l.Entries))
+	for i, e := range l.Entries {
+		short[i] = repo.MarkHash(e, among)
 	}
-	out := make([]string, len(hashes))
-	for i, h := range hashes {
-		out[i] = repo.Cut(h, length)
-	}
-	return out
-}
-
-func describeLost(l history.Lost) string {
-	short := abbreviated(l.Entries, l.Entries)
+	ids := append(h.IDs(), l.ID)
+	slices.Sort(ids)
+	id := repo.MarkID(l.ID, slices.Compact(ids))
 	if l.Missing {
-		return fmt.Sprintf("requirement %.8s is missing with %s (%s)", l.ID,
+		return fmt.Sprintf("requirement %s is missing with %s (%s)", id,
 			plural(len(short), "log entry", "log entries"), listed(short))
 	}
-	return fmt.Sprintf("the log of %.8s lacks %s", l.ID, listed(short))
+	return fmt.Sprintf("the log of %s lacks %s", id, listed(short))
+}
+
+// markCommit marks a commit with the length that Git finds unique.
+func markCommit(ctx context.Context, git gitx.Repo, commit string) string {
+	return repo.MarkCommit(commit, len(git.Short(ctx, commit)))
 }
 
 func newFinding(code, message string, ids ...string) repo.Finding {
@@ -119,17 +117,18 @@ func newFinding(code, message string, ids ...string) repo.Finding {
 }
 
 // historyFindings turns the verdicts into the findings of 7.1.
-func historyFindings(h *history.History) (errs, notices []repo.Finding) {
+func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
+	errs, notices []repo.Finding,
+) {
 	if head := h.Head; head.Ignored {
 		return nil, nil // nothing of Shall has been committed
 	} else if !head.Sound {
 		for _, l := range head.Lost {
-			errs = append(errs, newFinding("history", describeLost(l), l.ID))
+			errs = append(errs, newFinding("history", describeLost(h, l), l.ID))
 		}
 		if !head.Valid {
 			errs = append(errs, newFinding("history",
-				fmt.Sprintf("the current commit %s has errors",
-					abbreviated([]string{head.ID}, slices.Collect(maps.Keys(h.Commits)))[0])))
+				fmt.Sprintf("the current commit %s has errors", markCommit(ctx, git, head.ID))))
 		}
 	} else {
 		var commits, ids []string
@@ -137,7 +136,7 @@ func historyFindings(h *history.History) (errs, notices []repo.Finding) {
 			if c.Sound || c.Ignored {
 				continue
 			}
-			commits = append(commits, c.ID)
+			commits = append(commits, markCommit(ctx, git, c.ID))
 			for _, l := range c.Lost {
 				if !slices.Contains(ids, l.ID) {
 					ids = append(ids, l.ID)
@@ -145,7 +144,6 @@ func historyFindings(h *history.History) (errs, notices []repo.Finding) {
 			}
 		}
 		if len(commits) > 0 {
-			commits = abbreviated(commits, slices.Collect(maps.Keys(h.Commits)))
 			verb := "are"
 			if len(commits) == 1 {
 				verb = "is"

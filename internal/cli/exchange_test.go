@@ -136,7 +136,7 @@ func TestViewAttachments(t *testing.T) {
 func TestAttachmentCommandQuoting(t *testing.T) {
 	t.Parallel()
 	const hostile = "-a/../b $(x) 'q'"
-	file := attachmentFile("0123456789", repo.Attachment{Name: hostile, Type: "text/nothing"})
+	file := attachmentFile("01234567", repo.Attachment{Name: hostile, Type: "text/nothing"})
 	if file != "01234567--a-..-b $(x) 'q'.bin" {
 		t.Errorf("file %q", file)
 	}

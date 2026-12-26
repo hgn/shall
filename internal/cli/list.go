@@ -61,6 +61,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 		}
 	}
 
+	g := newGraph(r)
 	var matching []*repo.Requirement
 	var ids []string // of all that the output says something about
 	left := 0
@@ -73,7 +74,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 			continue
 		}
 		if where != nil {
-			ok, err := where.match(ctx, r, req)
+			ok, err := where.match(ctx, g, req)
 			if err != nil {
 				return nil, err
 			}
@@ -95,9 +96,9 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	rows := [][]string{{"ID", "STATUS", "GROUP", "LABELS", "MODIFIED", "TEXT"}}
 	for _, req := range matching {
 		list = append(list, requirementObject(r, req, req.Version(), req.Content,
-			shape{list: true, full: in.has("--full")}))
+			shape{list: true, full: in.has("--full"), graph: g}))
 		rows = append(rows, []string{
-			res.short.anchor(r, req.ID, req.Version()), oneLine(req.Status),
+			r.ShortAnchor(req.ID, req.Version()), oneLine(req.Status),
 			oneLine(repo.JoinGroup(req.Group)), oneLine(strings.Join(req.Labels, ",")),
 			modified(req, repo.TextDate), oneLine(req.Text()),
 		})
@@ -117,7 +118,15 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	if in.env.Width > 0 {
 		total = in.env.Width
 	}
-	res.printf("%s%s\n", table(rows, total, res.short.expand),
+	// The columns are aligned for the short forms of the whole output.
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, row[0])
+	}
+	for _, f := range in.warnings {
+		texts = append(texts, f.Message, findingText(f, in.ids))
+	}
+	res.printf("%s%s\n", table(rows, total, repo.Expander(texts...)),
 		plural(len(matching), "requirement", "requirements"))
 	return res, nil
 }

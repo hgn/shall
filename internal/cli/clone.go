@@ -104,7 +104,7 @@ func runClone(ctx context.Context, in *invocation) (res *result, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("compare with the history: %w", err)
 	}
-	historyErrs, historyNotices := historyFindings(h)
+	historyErrs, historyNotices := historyFindings(ctx, git, h)
 	in.warnings = append(in.warnings, historyErrs...)
 	notices = append(notices, historyNotices...)
 

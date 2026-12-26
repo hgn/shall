@@ -49,8 +49,8 @@ func newFilter(expression string) (*filter, error) {
 	return &filter{program}, nil
 }
 
-func (f *filter) match(ctx context.Context, r *repo.Repository, req *repo.Requirement) (bool, error) {
-	variable, err := filterVariable(r, req)
+func (f *filter) match(ctx context.Context, g *graph, req *repo.Requirement) (bool, error) {
+	variable, err := filterVariable(g, req)
 	if err != nil {
 		return false, err
 	}
@@ -60,39 +60,48 @@ func (f *filter) match(ctx context.Context, r *repo.Repository, req *repo.Requir
 		if strings.Contains(err.Error(), "no such key") {
 			hint = " (has(req.<key>) tests whether a key is there)"
 		}
-		return false, failf("--filter fails for requirement %.8s: %v%s", req.ID, err, hint)
+		return false, failf("--filter fails for requirement %s: %v%s",
+			g.r.ShortID(req.ID), err, hint)
 	}
 	result, ok := out.Value().(bool)
 	if !ok {
-		return false, failf("--filter yields %s for requirement %.8s, not a boolean",
-			out.Type().TypeName(), req.ID)
+		return false, failf("--filter yields %s for requirement %s, not a boolean",
+			out.Type().TypeName(), g.r.ShortID(req.ID))
 	}
 	return result, nil
 }
 
-// filterVariable is the requirement as --full yields it, with the value types of
-// CEL.
-func filterVariable(r *repo.Repository, req *repo.Requirement) (map[string]any, error) {
+// filterVariable is the requirement as --full yields it, without "omitted" and
+// with all keys there, in the value types of CEL.
+func filterVariable(g *graph, req *repo.Requirement) (map[string]any, error) {
 	content := maps.Clone(req.Content)
+	defaults := map[string]any{"formal": "", "formal-language": "",
+		"attachment": []repo.Attachment{}}
 	// A requirement older than a field has its default (section 3.4).
-	for name, f := range r.ConfigOf(req.ID).Fields {
-		if _, ok := content[name]; !ok && f.Content && !f.Retired {
-			content[name] = f.Default
+	for name, f := range g.r.ConfigOf(req.ID).Fields {
+		if f.Content && !f.Retired {
+			defaults[name] = f.Default
 		}
 	}
-	o := requirementObject(r, req, req.Version(), content, shape{full: true})
-	for _, key := range []string{"links", "backlinks", "omitted"} {
-		delete(o, key)
+	for name, value := range defaults {
+		if _, ok := content[name]; !ok {
+			content[name] = value
+		}
 	}
+	o := requirementObject(g.r, req, req.Version(), content, shape{full: true, graph: g})
+	if len(repo.ContentAttachments(content)) == 0 {
+		o["content"] = content // contentView leaves the empty list as it is
+	}
+	delete(o, "omitted")
 	data, err := json.Marshal(o)
 	if err != nil {
-		return nil, fmt.Errorf("encode requirement %.8s: %w", req.ID, err)
+		return nil, fmt.Errorf("encode requirement %s: %w", req.ID, err)
 	}
 	var out map[string]any
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
 	if err := d.Decode(&out); err != nil {
-		return nil, fmt.Errorf("decode requirement %.8s: %w", req.ID, err)
+		return nil, fmt.Errorf("decode requirement %s: %w", req.ID, err)
 	}
 	return integers(out).(map[string]any), nil
 }

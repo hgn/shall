@@ -404,9 +404,9 @@ func writeResult(o *outcome, show bool) *result {
 		if !show {
 			break
 		}
-		to := res.short.anchor(o.repo, c.ID, c.To)
+		to := o.repo.ShortAnchor(c.ID, c.To)
 		if c.From != nil && *c.From != c.To {
-			res.printf("%s -> %s  %s\n", res.short.anchor(o.repo, c.ID, *c.From), to, c.Status)
+			res.printf("%s -> %s  %s\n", o.repo.ShortAnchor(c.ID, *c.From), to, c.Status)
 		} else {
 			res.printf("%s  %s\n", to, c.Status)
 		}
@@ -429,14 +429,14 @@ func addNotices(res *result, r *repo.Repository, notices []repo.Finding) {
 	}
 	res.json["notices"] = notices
 	for _, n := range notices {
-		res.printf("notice: %s  %s  %s\n", shortIDs(res, r, n.IDs), n.Code, n.Message)
+		res.printf("notice: %s  %s  %s\n", shortIDs(r, n.IDs), n.Code, n.Message)
 	}
 }
 
-func shortIDs(res *result, r *repo.Repository, ids []string) string {
+func shortIDs(r *repo.Repository, ids []string) string {
 	short := make([]string, len(ids))
 	for i, id := range ids {
-		short[i] = res.short.id(r, id)
+		short[i] = r.ShortID(id)
 	}
 	return strings.Join(short, ",")
 }

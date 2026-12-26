@@ -17,6 +17,55 @@ type shape struct {
 	log      bool // --log
 	versions bool // --versions
 	conflict bool // full, without backlinks
+	// graph is shared by the objects of one output, nil for a single one.
+	graph *graph
+}
+
+// graph knows the links of a repository in both directions. Building it once
+// keeps a list of all requirements from taking quadratic time.
+type graph struct {
+	r        *repo.Repository
+	versions map[string]string // the current ones, which have to be computed
+	back     map[string][]backlinkView
+}
+
+func newGraph(r *repo.Repository) *graph {
+	return &graph{r: r, versions: map[string]string{}}
+}
+
+func (g *graph) state(l repo.Link) string {
+	v, ok := g.versions[l.Target]
+	if !ok {
+		if t := g.r.Lookup(l.Target); t != nil {
+			v = t.Version()
+		}
+		g.versions[l.Target] = v
+	}
+	if v != "" && v == l.Version {
+		return "current"
+	}
+	return "unresolved"
+}
+
+func (g *graph) links(req *repo.Requirement) []linkView {
+	out := []linkView{}
+	for _, l := range req.Links {
+		out = append(out, linkView{Type: l.Type, Target: l.Anchor(), State: g.state(l), link: l})
+	}
+	return out
+}
+
+func (g *graph) backlinks(id string) []backlinkView {
+	if g.back == nil {
+		g.back = map[string][]backlinkView{}
+		for _, source := range g.r.AllIDs() {
+			for _, l := range g.r.Lookup(source).Links {
+				g.back[l.Target] = append(g.back[l.Target],
+					backlinkView{Type: l.Type, Source: source, State: g.state(l)})
+			}
+		}
+	}
+	return append([]backlinkView{}, g.back[id]...)
 }
 
 // modified is the date of the head of the log, the last change of any kind.
@@ -71,23 +120,32 @@ func requirementObject(r *repo.Repository, req *repo.Requirement, version string
 		part(name, value, full, value != f.Default)
 	}
 	part("attachment", views(req, req.Attachments), full || !want.list, len(req.Attachments) > 0)
-	out := links(r, req)
+	g := want.graph
+	if g == nil {
+		g = newGraph(r)
+	}
+	out := g.links(req)
 	part("links", out, full || !want.list, len(out) > 0)
-	back := backlinks(r, req.ID)
+	back := g.backlinks(req.ID)
 	part("backlinks", back, want.full, len(back) > 0)
 
 	entries := []map[string]any{}
-	for _, e := range req.Log {
-		entries = append(entries, logObject(e))
-	}
-	part("log", entries, want.log, len(entries) > 0)
 	versions := map[string]any{}
-	for _, v := range req.LogVersions() {
-		if c, ok := req.ContentOf(v); ok {
-			versions[v] = contentView(req, c)
+	if want.log {
+		for _, e := range req.Log {
+			entries = append(entries, logObject(e))
 		}
 	}
-	part("versions", versions, want.versions, len(versions) > 1)
+	part("log", entries, want.log, len(req.Log) > 0)
+	named := req.LogVersions()
+	if want.versions {
+		for _, v := range named {
+			if c, ok := req.ContentOf(v); ok {
+				versions[v] = contentView(req, c)
+			}
+		}
+	}
+	part("versions", versions, want.versions, len(named) > 1)
 	o["omitted"] = omitted
 	return o
 }
@@ -108,8 +166,8 @@ var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:][A-Za-z0-9_./:-]*$`)
 // shellWord quotes a word for a POSIX shell. Names of a valid repository never
 // need it, but show also works on an invalid one.
 func shellWord(s string) string {
-	// The marks of short forms become plain hex digits, see short.
-	if plainWord.MatchString(marked.ReplaceAllString(s, "0")) {
+	// Marks of short forms become plain words, see repo.Expander.
+	if plainWord.MatchString(repo.Unmarked(s)) {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
@@ -117,17 +175,19 @@ func shellWord(s string) string {
 
 // attachmentFile is where the named command writes an attachment. The start of
 // the ID keeps it apart from files of other requirements and of the user.
-func attachmentFile(id string, a repo.Attachment) string {
+func attachmentFile(prefix string, a repo.Attachment) string {
 	ext, ok := extensions[a.Type]
 	if !ok {
 		ext = ".bin"
 	}
-	return fmt.Sprintf("%.8s-%s%s", id, strings.ReplaceAll(a.Name, "/", "-"), ext)
+	return fmt.Sprintf("%s-%s%s", prefix, strings.ReplaceAll(a.Name, "/", "-"), ext)
 }
 
 // viewAttachments asks to look at the attachments of the shown version, nil if
 // there are none. anchor is how the commands name the requirement.
-func viewAttachments(req *repo.Requirement, content map[string]any, anchor string) *repo.Finding {
+func viewAttachments(r *repo.Repository, req *repo.Requirement, content map[string]any,
+	anchor string) *repo.Finding {
+
 	// show --attachment takes the first of a name, so list each name once.
 	var lines []string
 	seen := map[string]bool{}
@@ -138,7 +198,7 @@ func viewAttachments(req *repo.Requirement, content map[string]any, anchor strin
 		seen[a.Name] = true
 		lines = append(lines, fmt.Sprintf("%s (%s): shall show %s --attachment %s > %s",
 			a.Name, a.Type, shellWord(anchor), shellWord(a.Name),
-			shellWord(attachmentFile(req.ID, a))))
+			shellWord(attachmentFile(r.ShortID(req.ID), a))))
 	}
 	if len(lines) == 0 {
 		return nil

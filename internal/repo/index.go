@@ -55,9 +55,14 @@ func (r *Repository) checkIndex(snap Snapshot) []Finding {
 		last, listed[id] = id, true
 		switch head := heads[id]; {
 		case snap[RequirementPath(id)] == nil:
-			add(id, "%s lists %.8s, which does not exist", IndexFile, id)
+			add(id, "%s lists %s, which does not exist", IndexFile, r.ShortID(id))
 		case head != "" && head != entry:
-			add(id, "%s names %.4s as the head of the log, it is %.4s", IndexFile, entry, head)
+			var entries []string
+			if req := r.Requirements[id]; req != nil {
+				entries = req.entryIDs()
+			}
+			add(id, "%s names %s as the head of the log, it is %s", IndexFile,
+				MarkHash(entry, entries), MarkHash(head, entries))
 		}
 	}
 	if lines[len(lines)-1] != "" {
@@ -65,7 +70,7 @@ func (r *Repository) checkIndex(snap Snapshot) []Finding {
 	}
 	for _, id := range r.IDs() {
 		if !listed[id] {
-			add(id, "%s lacks %.8s", IndexFile, id)
+			add(id, "%s lacks %s", IndexFile, r.ShortID(id))
 		}
 	}
 	return out

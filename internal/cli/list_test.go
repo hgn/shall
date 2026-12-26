@@ -125,6 +125,10 @@ func TestListWidth(t *testing.T) {
 		if want > 0 && (textWidth(row) > want || textWidth(row) < want-1) {
 			t.Errorf("terminal %d: %d columns", terminal, textWidth(row))
 		}
+		// Ten characters of the text, even in a row that gets too long.
+		if terminal == 20 && !strings.HasSuffix(row, "  long text...") {
+			t.Errorf("%q", row)
+		}
 	}
 }
 
@@ -289,7 +293,7 @@ func TestFilter(t *testing.T) {
 		`req.content["x-safety"] == false`: {old},
 		`"hlr" in req.labels && req.group == ["gui", "left"]`: {a},
 		`req.content.text.matches("(?i)ALARM")`:               {a},
-		`has(req.content.formal)`:                             {},
+		`has(req.content.formal)`:                             {a, old},
 		`req.modified.startsWith("2")`:                        {a, old},
 		fmt.Sprintf(`req.id.startsWith(%q)`, old[:8]):         {old},
 		`req.status == "retired"`:                             {},
@@ -325,10 +329,61 @@ func TestFilter(t *testing.T) {
 		`req.status > 1`:                   "no such overload",
 		`req.x-team == "net"`:              `is written req["x-name"]`,
 		`req.nothing == 1`:                 "no such key",
-		`req.links.size() == 0`:            "no such key",
+		`req.omitted.size() == 0`:          "no such key",
 		nested:                             "cost limit",
 		strings.Repeat(" ", 5000) + `true`: "size",
 	} {
 		s.fails(want, "list", "--filter", expression)
+	}
+}
+
+// Finding messages and the conflict dialog are output too: with two IDs that
+// share nine characters, all short forms they print are longer.
+func TestShortFormsInMessagesAndDialog(t *testing.T) {
+	t.Parallel()
+	var a, twin, c string
+	tm := newTeam(t, func(s *sandbox) {
+		a, _ = s.new("a")
+		twin = s.twin(a, 8)
+		c, _ = s.new("c")
+		s.ok("link", c, "refines", a, "-m", "m")
+		s.ok("link", twin, "refines", c, "-m", "m")
+	})
+	s := tm.a
+	s.ok("modify", c, "--text", "c2", "-m", "m")
+	// One notice names c, which is unique with 8 characters. In the same output
+	// as one that needs 10, it is as long.
+	r := s.json(ExitOK, "modify", a, "--text", "a2", "-m", "m")
+	if len(r.Notices) == 0 || !strings.Contains(r.Notices[0].Message, "refines "+a[:10]+":") {
+		t.Errorf("%+v", r.Notices)
+	}
+	r = s.json(ExitOK, "check")
+	for _, n := range r.Notices {
+		if !regexp.MustCompile(`^refines [0-9a-f-]{10}:[0-9a-f]{4}, now [0-9a-f-]{10}:[0-9a-f]{4}$`).
+			MatchString(n.Message) || strings.ContainsRune(n.Message, 0) {
+			t.Errorf("%q", n.Message)
+		}
+	}
+	if out := s.ok("check"); strings.Contains(out, c[:8]+" ") || strings.ContainsRune(out, 0) {
+		t.Errorf("%q", out)
+	}
+
+	s.ok("sync")
+	tm.b.ok("sync")
+	for _, sb := range []*sandbox{s, tm.b} {
+		sb.ok("modify", twin, "--rationale", sb.dir, "-m", "m")
+		sb.ok("modify", c, "--rationale", sb.dir, "-m", "m")
+	}
+	s.ok("sync")
+	code, out := tm.b.terminal(&typist{answers: []string{"q"}})
+	if code != ExitFindings || !strings.Contains(out, ": "+twin[:10]+"\n") ||
+		strings.ContainsRune(out, 0) {
+		t.Errorf("%d %q", code, out)
+	}
+	_, out, _ = tm.b.run("sync")
+	for _, id := range []string{twin, c} {
+		if !strings.Contains(out, "conflict: "+id[:10]+"\n") {
+			t.Errorf("%q lacks %s", out, id[:10])
+		}
 	}
 }

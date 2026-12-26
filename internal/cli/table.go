@@ -9,7 +9,7 @@ import (
 
 const (
 	tableWidth = 100 // if the output is not a terminal
-	minText    = 10  // columns of text that even a narrow terminal gets
+	minText    = 10  // characters of text that even a narrow terminal gets
 	columnGap  = "  "
 )
 
@@ -73,6 +73,22 @@ func fit(s string, columns int) string {
 	return strings.TrimRight(s[:end], " ") + "..."
 }
 
+// leastWidth is the width that shows minText characters and the mark that there
+// are more.
+func leastWidth(s string) int {
+	used, characters := 0, 0
+	for _, r := range s {
+		w := runeWidth(r)
+		if w > 0 {
+			if characters++; characters > minText {
+				break
+			}
+		}
+		used += w
+	}
+	return used + len("...")
+}
+
 // table aligns the rows, whose first one is the heading, and shortens the last
 // column so that a row has at most total columns. measure is the text of a cell
 // as it will be printed.
@@ -93,7 +109,8 @@ func table(rows [][]string, total int, measure func(string) string) string {
 		for i, w := range widths {
 			line.WriteString(row[i] + strings.Repeat(" ", w-textWidth(measure(row[i]))) + columnGap)
 		}
-		line.WriteString(fit(row[len(widths)], max(rest, minText)))
+		text := row[len(widths)]
+		line.WriteString(fit(text, max(rest, leastWidth(text))))
 		b.WriteString(strings.TrimRight(line.String(), " ") + "\n")
 	}
 	return b.String()

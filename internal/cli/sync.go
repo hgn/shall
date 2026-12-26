@@ -95,7 +95,7 @@ func (d *deciding) named(res *merge.Result, p *plan) (map[string]bool, error) {
 			return nil, failf("there is no conflict for %q: %v", prefix, err)
 		}
 		if _, twice := out[id]; twice {
-			return nil, failf("%.8s is named twice", id)
+			return nil, failf("%s is named twice", repo.MarkID(id, nil))
 		}
 		out[id] = theirs
 	}
@@ -130,7 +130,7 @@ func (d *deciding) decide(res *merge.Result, p *plan, before func(id string) (st
 	}
 	for id, a := range d.asked {
 		if a.mine != headOf(p.mine.side.Repo, id) || a.theirs != headOf(p.other.side.Repo, id) {
-			return nil, false, failf("%.8s was changed while you were deciding, the decisions "+
+			return nil, false, failf("%s was changed while you were deciding, the decisions "+
 				"do not count and nothing was changed", id)
 		}
 		decisions[id] = a.Decision
@@ -168,7 +168,7 @@ func reportConflicts(res *result, p *plan, conflicts []merge.Conflict, command, 
 		list = append(list, map[string]any{"id": c.ID,
 			"mine":   conflictObject(p.mine.side.Repo, c.Mine),
 			"theirs": conflictObject(p.other.side.Repo, c.Theirs)})
-		short := res.short.id(p.mine.side.Repo, c.ID)
+		short := p.mine.side.Repo.ShortID(c.ID)
 		ids = append(ids, short)
 		res.printf("conflict: %s\n%s", short, differences(p, c))
 	}

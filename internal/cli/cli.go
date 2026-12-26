@@ -87,7 +87,6 @@ type result struct {
 	raw  []byte // replaces text for the bytes of an attachment
 	// remind is set for write commands and check, see reminder.
 	remind bool
-	short  short
 }
 
 func newResult() *result { return &result{json: map[string]any{}} }
@@ -338,16 +337,33 @@ func Run(ctx context.Context, env Env, args []string) int {
 
 	if len(in.warnings) > 0 {
 		res.json["errors"] = in.warnings
-		for _, f := range in.warnings {
-			fmt.Fprintf(env.Stderr, "error: %s\n", findingText(f, in.ids))
-		}
 	}
 	if res.remind {
 		remind(ctx, env, res)
 	}
+	// All short forms of one output are equally long.
+	texts := []string{res.text.String()}
+	for _, key := range []string{"errors", "notices"} {
+		findings, _ := res.json[key].([]repo.Finding)
+		for _, f := range findings {
+			texts = append(texts, f.Message)
+		}
+	}
+	for _, f := range in.warnings {
+		texts = append(texts, findingText(f, in.ids))
+	}
+	expand := repo.Expander(texts...)
+	for _, f := range in.warnings {
+		fmt.Fprintf(env.Stderr, "error: %s\n", expand(findingText(f, in.ids)))
+	}
+	for _, key := range []string{"errors", "notices"} {
+		if findings, ok := res.json[key].([]repo.Finding); ok {
+			res.json[key] = expanded(findings, expand)
+		}
+	}
 	out := res.raw
 	if out == nil {
-		out = []byte(res.short.expand(res.text.String()))
+		out = []byte(expand(res.text.String()))
 	}
 	if asJSON {
 		err = writeJSON(env.Stdout, res.json)
@@ -359,6 +375,15 @@ func Run(ctx context.Context, env Env, args []string) int {
 		return ExitFailed
 	}
 	return res.code
+}
+
+// expanded returns findings with the short forms in their messages.
+func expanded(findings []repo.Finding, expand func(string) string) []repo.Finding {
+	out := slices.Clone(findings)
+	for i := range out {
+		out[i].Message = expand(out[i].Message)
+	}
+	return out
 }
 
 // remind adds what has not been exchanged with the origin. It is a courtesy,
@@ -424,32 +449,33 @@ func report(env Env, asJSON bool, err error, ids []string) int {
 			f.message += " (see shall list)"
 		}
 	}
+	texts := []string{f.message}
+	for _, e := range f.errors {
+		texts = append(texts, e.Message, findingText(e, ids))
+	}
+	expand := repo.Expander(texts...)
 	if asJSON {
-		body := map[string]any{"message": f.message}
+		body := map[string]any{"message": expand(f.message)}
 		if len(f.errors) > 0 {
-			body["errors"] = f.errors
+			body["errors"] = expanded(f.errors, expand)
 		}
 		if err := writeJSON(env.Stdout, map[string]any{"error": body}); err != nil {
 			fmt.Fprintln(env.Stderr, "shall:", err)
 		}
 		return ExitFailed
 	}
-	fmt.Fprintln(env.Stderr, "shall:", f.message)
+	fmt.Fprintln(env.Stderr, "shall:", expand(f.message))
 	for _, e := range f.errors {
-		fmt.Fprintf(env.Stderr, "error: %s\n", findingText(e, ids))
+		fmt.Fprintf(env.Stderr, "error: %s\n", expand(findingText(e, ids)))
 	}
 	return ExitFailed
 }
 
-// findingText shortens the IDs so that they are unique among all.
+// findingText is a finding as a line of text. all are the IDs of the repository.
 func findingText(f repo.Finding, all []string) string {
-	length := repo.ShortUUID
-	for _, id := range f.IDs {
-		length = max(length, repo.UniqueLength(id, all, repo.ShortUUID))
-	}
 	var ids []string
 	for _, id := range f.IDs {
-		ids = append(ids, repo.Cut(id, length))
+		ids = append(ids, repo.MarkID(id, all))
 	}
 	if len(ids) == 0 {
 		return f.Code + "  " + f.Message

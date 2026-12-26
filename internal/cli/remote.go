@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,11 +52,11 @@ func runRemote(ctx context.Context, in *invocation) (*result, error) {
 		res.json["remotes"] = views
 		for _, v := range views {
 			copy := store.Repo(v.URL)
-			commit := res.short.commit(v.Commit, copy.Short(ctx, v.Commit))
+			commit := markCommit(ctx, copy, v.Commit)
 			res.printf("%s  %s  %s", v.Name, v.URL, commit)
 			if v.Newest != "" && v.Newest != v.Commit {
 				res.printf("  newer fetched: %s",
-					res.short.commit(v.Newest, copy.Short(ctx, v.Newest)))
+					markCommit(ctx, copy, v.Newest))
 			}
 			res.printf("\n")
 		}
@@ -91,7 +92,11 @@ func runRemote(ctx context.Context, in *invocation) (*result, error) {
 			if i < 0 {
 				return nil
 			}
+			removed := cfg.Remotes[i]
 			cfg.Remotes = slices.Delete(cfg.Remotes, i, i+1)
+			if err := m.stillNeeded(ctx, removed, cfg.Remotes); err != nil {
+				return err
+			}
 			m.refusal = "cannot remove the partner, links still need it"
 		case "add":
 			url, err := repo.Normalize(in.args[2])
@@ -151,6 +156,44 @@ func runRemote(ctx context.Context, in *invocation) (*result, error) {
 	return res, nil
 }
 
+// stillNeeded refuses to remove a partner while a partner is missing and it
+// cannot be told whether links need the removed one. The checks of the result
+// cannot, they pass over unknown targets then.
+func (m *mutation) stillNeeded(ctx context.Context, removed repo.Remote,
+	remaining []repo.Remote) error {
+
+	resolve := m.partners.Resolver(ctx)
+	gone := resolve(&repo.Config{Remotes: []repo.Remote{removed}})
+	kept := resolve(&repo.Config{Remotes: remaining})
+	if len(gone.Errors)+len(kept.Errors) == 0 {
+		return nil // the checks of the result find every link that needs it
+	}
+	var findings []repo.Finding
+	for _, id := range m.repo.IDs() {
+		for _, l := range m.repo.Requirements[id].Links {
+			if m.repo.Requirements[l.Target] != nil || kept.Foreign[l.Target] != nil {
+				continue
+			}
+			what := "needs the partner"
+			switch {
+			case gone.Foreign[l.Target] != nil:
+			case len(gone.Errors) > 0:
+				what = "may need the partner, its target cannot be determined"
+			default:
+				continue // fetched as a whole, and it does not have the target
+			}
+			findings = append(findings, repo.NewFinding("link-target", fmt.Sprintf("%s %s %s %s",
+				m.repo.ShortID(id), l.Type, m.repo.ShortID(l.Target), what), id))
+		}
+	}
+	if len(findings) == 0 {
+		return nil
+	}
+	return &failure{message: fmt.Sprintf("cannot remove the partner %q, links may still need it "+
+		"(fetch the missing partners with shall sync, or remove the links with shall unlink)",
+		removed.Name), errors: findings}
+}
+
 // moveTo returns the commit a partner is to be moved to: the given one or the
 // newest.
 func (m *mutation) moveTo(ctx context.Context, r repo.Remote, given []string, accept bool,
@@ -191,7 +234,7 @@ func (m *mutation) moveTo(ctx context.Context, r repo.Remote, given []string, ac
 		}
 		if !related {
 			return "", failf("%s is neither before nor after the recorded commit, "+
-				"--accept-rewritten takes it anyway", copy.Short(ctx, commit))
+				"--accept-rewritten takes it anyway", markCommit(ctx, copy, commit))
 		}
 	} else if rewritten {
 		*accepted = func() error { return m.partners.Accept(ctx, r.URL, incoming) }
