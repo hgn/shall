@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // shape says which parts of a requirement object are asked for (section 8.7).

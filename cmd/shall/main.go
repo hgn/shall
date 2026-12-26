@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"shall/internal/cli"
+	"github.com/hgn/shall/internal/cli"
 )
 
 func main() {

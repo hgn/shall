@@ -144,7 +144,7 @@ func EncodeRequirement(r *Requirement) []byte {
 	w.WriteString("\n")
 	w.Write(EncodeContent(r.Content))
 	w.attachments(attachmentKey, r.Attachments)
-	for _, l := range r.Links {
+	for _, l := range SortLinks(r.Links) {
 		w.WriteString("\n[[link]]\n")
 		w.kv("type", l.Type)
 		w.kv("target", l.Target)

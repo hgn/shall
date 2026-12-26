@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"shall/internal/gitx"
-	"shall/internal/partner"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/gitx"
+	"github.com/hgn/shall/internal/partner"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // mutation collects the changes of one write command.

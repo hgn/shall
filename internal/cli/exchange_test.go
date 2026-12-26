@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 func TestRequirementShape(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"shall/internal/canon"
+	"github.com/hgn/shall/internal/canon"
 )
 
 // Tree holds the bytes of the files named in Files, directories expanded,
@@ -442,6 +442,10 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 			continue
 		}
 		r.Links = append(r.Links, Link{Type: typ, Target: target})
+	}
+	// Two equal links are a finding of their own, see link-duplicate.
+	if !slices.IsSortedFunc(r.Links, compareLinks) {
+		t.fail("links must be sorted by type and target")
 	}
 	for i, em := range t.tables("log", true) {
 		r.Log = append(r.Log, decodeEntry(em, fmt.Sprintf("%s: log entry %d", where, i+1), errs))

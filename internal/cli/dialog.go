@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/merge"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/merge"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // values returns the fields of a requirement as the text options take them.

@@ -1,4 +1,4 @@
-module shall
+module github.com/hgn/shall
 
 go 1.27
 

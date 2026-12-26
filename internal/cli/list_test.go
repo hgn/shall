@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"shall/internal/canon"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/canon"
+	"github.com/hgn/shall/internal/repo"
 )
 
 func listedIDs(t *testing.T, s *sandbox, args ...string) (ids []string, ended int) {

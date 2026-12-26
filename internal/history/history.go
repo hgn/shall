@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // ErrMissing is returned for an object that is not there, as at the boundary of

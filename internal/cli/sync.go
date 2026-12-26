@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/merge"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/merge"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // maxRounds limits how often sync starts over because the origin changed.

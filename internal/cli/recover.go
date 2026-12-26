@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/gitx"
-	"shall/internal/partner"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/gitx"
+	"github.com/hgn/shall/internal/partner"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // validAt reports whether the commit holds a repository without errors, not

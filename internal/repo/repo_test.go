@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"shall/internal/canon"
+	"github.com/hgn/shall/internal/canon"
 )
 
 const (

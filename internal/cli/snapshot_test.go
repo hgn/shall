@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 type diffReply struct {
@@ -268,7 +268,7 @@ func TestAffected(t *testing.T) {
 		t.Errorf("links: %+v", d.Affected)
 	}
 	out := s.ok("diff", "v1")
-	for _, line := range []string{"changed   " + a[:8] + "  (status)  a2\n",
+	for _, line := range []string{"changed   " + a[:8] + "  (content, status)  a2\n",
 		"affected  " + b[:8] + "  refines " + a[:8] + "\n"} {
 		if !strings.Contains(out, line) {
 			t.Errorf("diff lacks %q:\n%s", line, out)
@@ -287,6 +287,94 @@ func TestAffected(t *testing.T) {
 	out = s.ok("modify", a, "--text", "a4", "-m", "m")
 	if !strings.Contains(out, "notice: "+b[:8]+"  affected  refines "+a[:8]+"\n") {
 		t.Errorf("text: %q", out)
+	}
+
+	// Nobody has to look at what no longer applies. In diff, the status of the
+	// second state counts.
+	s.snapshot("v2")
+	for _, status := range []string{"rejected", "retired"} {
+		s.ok("modify", b, "--status", status, "-m", "m")
+		want(status+" dependent", affected(s.json(ExitOK, "modify", a, "--text", status, "-m", "m")))
+		// Not b any more, but what depends on b, which ended.
+		want(status+" in diff", s.diff("v2").affected(), c)
+	}
+	s.snapshot("v3")
+	s.ok("modify", b, "--status", "active", "-m", "m")
+	want("active in the second state", s.diff("v3", "v2").affected(), b)
+}
+
+func TestDiffText(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	s.ok("group", "add", "gui")
+	a, _ := s.new("one")
+	s.snapshot("v1")
+	s.ok("modify", a, "--text", "two", "-m", "m")
+	for _, step := range []struct{ group, want string }{{"", "(content)"}, {"gui", "(content, group)"}} {
+		if step.group != "" {
+			s.ok("modify", a, "--group", step.group, "-m", "m")
+		}
+		if out := s.ok("diff", "v1"); out != "changed   "+a[:8]+"  "+step.want+"  two\n" {
+			t.Errorf("%q", out)
+		}
+	}
+	// The fields of JSON stay what differs outside of the content.
+	if d := s.diff("v1"); !slices.Equal(d.Changed[0].Fields, []string{"group"}) {
+		t.Errorf("fields %v", d.Changed[0].Fields)
+	}
+}
+
+// An argument of diff is a complete snapshot name first, then an anchor, then a
+// shortened snapshot ID.
+func TestDiffArguments(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	a, anchor := s.new("a")
+	s.snapshot("v1")
+	// A name that is also a prefix of the requirement.
+	s.snapshot(a[:8])
+	if d := s.diff(a[:8], "v1"); d.From == nil {
+		t.Errorf("%+v", d)
+	}
+	s.ok("diff", a[:8])
+	s.ok("diff", anchor, a)
+	s.ok("diff", a[:6], a)
+	s.fails("two anchors, or", "diff", a)
+	s.fails("two anchors, or", "diff", a[:6])
+	s.fails("two anchors, or", "diff", anchor)
+	s.fails("two anchors, or", "diff", "v1", a)
+	s.fails("unknown snapshot", "diff", "v1", "nothing")
+	s.fails("unknown requirement ID", "diff", a, "nothing")
+}
+
+func TestLinkOrder(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	a, _ := s.new("a")
+	b, _ := s.new("b")
+	c, _ := s.new("c")
+	s.ok("link", c, "replaces", a, "-m", "m")
+	s.ok("link", c, "refines", b, "-m", "m")
+	s.ok("link", c, "depends-on", a, "-m", "m")
+	path := repo.RequirementPath(c)
+	file := s.read(path)
+	at := func(link string) int { return strings.Index(file, "type = \""+link+"\"") }
+	if !(at("depends-on") < at("refines") && at("refines") < at("replaces")) {
+		t.Fatalf("order:\n%s", file)
+	}
+	block := func(typ, target string) string {
+		return "[[link]]\ntype = \"" + typ + "\"\ntarget = \"" + target + "\"\n"
+	}
+	first, second := block("depends-on", a), block("refines", b)
+	swapped := strings.Replace(file, first+"\n"+second, second+"\n"+first, 1)
+	if swapped == file {
+		t.Fatalf("nothing swapped:\n%s", file)
+	}
+	s.write(path, swapped)
+	r := s.json(ExitFindings, "check")
+	if len(r.Errors) != 1 || r.Errors[0].Code != "format" ||
+		!strings.Contains(r.Errors[0].Message, "sorted by type and target") {
+		t.Errorf("%+v", r.Errors)
 	}
 }
 
@@ -649,6 +737,25 @@ func TestSnapshotForgedAtOrigin(t *testing.T) {
 	b.fails("is not sound", "sync")
 	if b.frozen() != before {
 		t.Error("something was taken over")
+	}
+}
+
+// sync fetches the partner commits that snapshots name, of partners that are
+// gone too.
+func TestSnapshotPartnersSync(t *testing.T) {
+	t.Parallel()
+	tm := newTeam(t)
+	a, b := tm.a, tm.b
+	router := a.product("router")
+	g, _ := router.new("goal")
+	a.ok("remote", "add", "router", router.dir)
+	a.snapshot("v1")
+	a.ok("remote", "remove", "router")
+	a.sync(ExitOK)
+	b.sync(ExitOK)
+	r := b.json(ExitOK, "show", g, "--snapshot", "v1")
+	if len(r.Errors) != 0 {
+		t.Errorf("%+v", r.Errors)
 	}
 }
 

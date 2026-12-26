@@ -12,9 +12,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"shall/internal/gitx"
-	"shall/internal/partner"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/gitx"
+	"github.com/hgn/shall/internal/partner"
+	"github.com/hgn/shall/internal/repo"
 )
 
 type linkView struct {
@@ -400,31 +400,39 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 	return res, nil
 }
 
-// comparesSnapshots tells the two forms of diff apart. A complete name of a
-// snapshot takes precedence, then two requirements, then IDs of snapshots.
+// comparesSnapshots tells the two forms of diff apart. Every argument is taken
+// as a complete snapshot name or directory name first, then as an anchor, then
+// as a shortened snapshot ID.
 func comparesSnapshots(r *repo.Repository, args []string) (bool, error) {
-	if len(args) == 1 {
-		if strings.Contains(args[0], ":") {
-			return false, failf("diff needs two anchors, or snapshots")
-		}
-		return true, nil
-	}
-	requirements, snapshots := 0, 0
+	anchors, snapshots := 0, 0
 	for _, a := range args {
-		if strings.Contains(a, ":") {
-			return false, nil
-		}
-		if s, err := namedSnapshot(r, a); s != nil || err != nil {
-			return true, err
-		}
-		if _, err := r.ResolveID(a); err == nil {
-			requirements++
-		}
-		if _, err := findSnapshot(r, a); err == nil {
+		s, err := namedSnapshot(r, a)
+		switch {
+		case err != nil:
+			return false, err
+		case s != nil:
 			snapshots++
+		case strings.Contains(a, ":"):
+			anchors++
+		default:
+			// Ambiguous and too short prefixes of requirements are anchors
+			// too, so that they are reported as such.
+			if _, err := r.ResolveID(a); !errors.Is(err, repo.ErrUnknown) && len(a) >= 4 {
+				anchors++
+			} else if _, err := findSnapshot(r, a); err == nil {
+				snapshots++
+			}
 		}
 	}
-	return requirements < len(args) && snapshots > 0, nil
+	switch {
+	case anchors > 0 && (snapshots > 0 || len(args) == 1):
+		return false, failf("diff compares two anchors, or a snapshot with another one " +
+			"or with the current state")
+	case anchors > 0:
+		return false, nil
+	}
+	// An argument that is nothing at all is reported by the form it is meant for.
+	return snapshots > 0 || len(args) == 1, nil
 }
 
 func runCheck(ctx context.Context, in *invocation) (*result, error) {

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"unicode"
 
-	"shall/internal/gitx"
-	"shall/internal/partner"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/gitx"
+	"github.com/hgn/shall/internal/partner"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // Exit codes of section 8.7.

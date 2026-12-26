@@ -17,8 +17,8 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/gitx"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/gitx"
+	"github.com/hgn/shall/internal/repo"
 )
 
 const (

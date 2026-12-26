@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // byGroup orders each group before its subgroups and those without a group

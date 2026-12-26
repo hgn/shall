@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"shall/internal/history"
+	"github.com/hgn/shall/internal/history"
 )
 
 // Objects reads objects through one git process, however many are asked for.

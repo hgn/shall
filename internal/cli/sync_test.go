@@ -13,7 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // at returns a sandbox for another directory, used by the same test.

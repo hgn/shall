@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // mediaTypes is a fixed table, because what the system knows about extensions

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/partner"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/partner"
+	"github.com/hgn/shall/internal/repo"
 )
 
 type remoteView struct {

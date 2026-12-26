@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // forge changes the message of the first log entry, recomputes every hash after

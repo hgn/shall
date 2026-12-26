@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -106,7 +107,8 @@ func stringList(v any) []string {
 }
 
 // Affected returns, for every requirement of after that needs a second look, the
-// links that lead to the cause: it refines or depends on a requirement whose
+// links that lead to the cause: it is draft or active there, refines or depends
+// on a requirement whose
 // content differs from before, or that became rejected or retired, while its own
 // content is the same. Write commands and the comparison of snapshots share
 // this.
@@ -124,6 +126,9 @@ func Affected(before, after *Repository) map[string][]Link {
 	}
 	out := map[string][]Link{}
 	for id, req := range after.Requirements {
+		if !req.Binding() {
+			continue
+		}
 		var links []Link
 		for _, l := range req.Links {
 			if l.Type != "replaces" && cause(l.Target) {
@@ -140,10 +145,15 @@ func Affected(before, after *Repository) map[string][]Link {
 	return out
 }
 
-// SortLinks returns the links in the order of their text form.
+// compareLinks orders links by type and target, as they are stored.
+func compareLinks(a, b Link) int {
+	return cmp.Or(strings.Compare(a.Type, b.Type), strings.Compare(a.Target, b.Target))
+}
+
+// SortLinks returns the links in the order they are stored in.
 func SortLinks(links []Link) []Link {
 	links = slices.Clone(links)
-	slices.SortFunc(links, func(a, b Link) int { return strings.Compare(a.String(), b.String()) })
+	slices.SortFunc(links, compareLinks)
 	return links
 }
 

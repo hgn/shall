@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 type sandbox struct {

@@ -10,7 +10,7 @@ import (
 
 	"cel.dev/cel-go/cel"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // The limits of a filter expression. The cost limit is per requirement and

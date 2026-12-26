@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"shall/internal/partner"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/partner"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // snapshotView is a snapshot as output: meta.toml without refs, and the number
@@ -274,11 +274,12 @@ func (in *invocation) diffSnapshots(ctx context.Context, now repository, args []
 			fields := now.r.Config.Differences(a, b)
 			if from != to || len(fields) > 0 {
 				changed = append(changed, changedView{id, from, to, fields})
-				detail := shortText(b)
-				if len(fields) > 0 {
-					detail = "(" + strings.Join(fields, ", ") + ")  " + detail
+				// The versions of the JSON tell it, text has to say it.
+				what := fields
+				if from != to {
+					what = append([]string{"content"}, fields...)
 				}
-				line("changed", id, detail)
+				line("changed", id, "("+strings.Join(what, ", ")+")  "+shortText(b))
 			}
 		}
 		if links := causes[id]; len(links) > 0 {

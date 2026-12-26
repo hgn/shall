@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/gitx"
-	"shall/internal/history"
-	"shall/internal/partner"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/gitx"
+	"github.com/hgn/shall/internal/history"
+	"github.com/hgn/shall/internal/partner"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // walkHistory judges the commits that lead to head, see history.Walk.

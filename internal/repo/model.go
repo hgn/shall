@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"shall/internal/canon"
+	"github.com/hgn/shall/internal/canon"
 )
 
 // SpecVersion is the only specification version this implementation knows.
@@ -157,6 +157,9 @@ func (r *Requirement) Version() string {
 	}
 	return h
 }
+
+// Binding reports whether the requirement is one to act on: a draft or active.
+func (r *Requirement) Binding() bool { return r.Status == "draft" || r.Status == "active" }
 
 // Ended reports whether the requirement no longer applies.
 func (r *Requirement) Ended() bool { return r.Status == "rejected" || r.Status == "retired" }

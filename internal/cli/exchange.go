@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"shall/internal/gitx"
-	"shall/internal/merge"
-	"shall/internal/partner"
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/gitx"
+	"github.com/hgn/shall/internal/merge"
+	"github.com/hgn/shall/internal/partner"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // Refs of the exchange. What has been fetched from the origin is recorded in

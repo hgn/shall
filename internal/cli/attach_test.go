@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // picture holds bytes that any line ending or encoding conversion would damage.

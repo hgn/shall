@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"shall/internal/canon"
+	"github.com/hgn/shall/internal/canon"
 )
 
 var snapshotNamePattern = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*$`)

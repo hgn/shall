@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // Side is one of the three states of a merge.

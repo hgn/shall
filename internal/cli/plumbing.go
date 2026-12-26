@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 const plumbingUsage = `usage: shall plumbing <command> [arguments] [--json]

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"shall/internal/repo"
+	"github.com/hgn/shall/internal/repo"
 )
 
 // tree renders every file below dir except .git, links as links.

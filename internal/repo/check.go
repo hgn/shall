@@ -357,8 +357,7 @@ func (r *Repository) notices(req *Requirement) []Finding {
 		if target == nil {
 			continue
 		}
-		binding := req.Status == "draft" || req.Status == "active"
-		if binding && target.Ended() && l.Type != "replaces" {
+		if req.Binding() && target.Ended() && l.Type != "replaces" {
 			f := finding("inactive-target", fmt.Sprintf("%s %s, which is %s", l.Type,
 				r.ShortID(l.Target), target.Status), req.ID)
 			f.Target = target.ID
