@@ -1,8 +1,7 @@
 # Shall: requirements for a world where AI does the building
 
 > **Status: design draft.** This describes what we want to build. The exact rules are in the
-> [specification](spec.md), also a draft. The pilot implementation is
-> [shall-go](https://github.com/hgn/shall-go).
+> [specification](spec.md), also a draft. The `shall` tool in this repository is a pilot.
 
 When AI writes most of the code, and languages like [Rattle](https://github.com/anthropics/rattle)
 can prove that code meets its specification, one question is left: does the specification say what
@@ -614,9 +613,8 @@ consists of:
 1. **The specification**, free for any use, with its own version number recorded in each repository.
 2. **Test cases** with expected results, so that anyone can check their own implementation, and
    JSON Schemas for the output of every command.
-3. **[shall-go](https://github.com/hgn/shall-go)**, the pilot implementation of the command `shall`.
-   It is a single program that needs nothing but Git, and it exists to find problems in the
-   standard.
+3. **A pilot** of the command `shall`, a single program written in Go that needs nothing but Git. It
+   stays in this repository for the time being and exists to find problems in the standard.
 
 The requirements for the standard are managed with `shall` themselves, in
 [shall-requirements](https://github.com/hgn/shall-requirements).
@@ -632,7 +630,9 @@ The requirements for the standard are managed with `shall` themselves, in
 
 Do whatever you want with it, nobody has to be named.
 
-- The schemas (`schema/`) are under the
+- The pilot and the schemas (`cmd/`, `internal/`, `schema/`) are under the
   [BSD Zero Clause License](LICENSE).
 - The texts (`README.md`, `spec.md`, `foundations.md`) are dedicated to the public domain with
   [CC0 1.0](LICENSE-CC0).
+
+The libraries that the pilot uses have their own licenses.
