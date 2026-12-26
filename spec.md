@@ -158,6 +158,10 @@ fields and partners are frozen as well.
 the directory consists of the day of `date` and the first 8 characters of `id`, for example
 `2027-01-16-4f1c9a2e`.
 
+The `shall.toml` of a snapshot keeps its `spec-version`. A version of this specification MUST say
+how to read the earlier ones. A state from a snapshot is not checked against the configuration in
+it.
+
 A snapshot MUST NOT be changed or removed.
 
 ## 3. Requirement
@@ -302,8 +306,8 @@ Whoever needs a fixed state uses a snapshot, see 2.3.
 
 ## 5. Log
 
-The file `log.toml` of a requirement contains the log as a list of tables with the name `entry`, the
-oldest first, and nothing else:
+The file `log.toml` of a requirement contains the log as a list of tables with the name `entry`,
+each one after its predecessors, and nothing else. They are written with the heading `[[entry]]`:
 
 ```toml
 [[entry]]
@@ -318,7 +322,9 @@ message = "Reviewed against the user tests."
 status = "active"
 ```
 
-`shall` only appends to this file. Merging copies adds the entries of the other side.
+`shall` only appends to this file. When copies are merged, the entries of the other side are added
+after those of the current branch, so the order can differ between copies until they are exchanged.
+What counts are the values of an entry, not its formatting.
 
 Every change of the state adds exactly one entry per command and requirement, no matter how many
 things the command changes. A command that changes nothing adds no entry. Existing entries MUST NOT
@@ -645,7 +651,7 @@ requirement that did not exist yet is an error for `show`.
 |---|---|
 | `new` | Only in the second state |
 | `missing` | Only in the first state |
-| `changed` | In both states, with a different content, different fields or different links |
+| `changed` | In both states, with a different content, different fields or different links. A custom field that only one configuration declares counts if the requirement has a value for it. |
 | `affected` | In both states with the same content, but in the second one it is `draft` or `active` and refines or depends on a requirement whose content differs, or that became `rejected` or `retired` |
 
 A requirement can be both `changed` and `affected`. An argument is taken as a complete snapshot name
