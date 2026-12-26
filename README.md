@@ -443,12 +443,13 @@ ID             STATUS  GROUP     LABELS  MODIFIED           TEXT
 30d0da34:9ad4  active  gui:left  hlr     2026-12-26 12:05Z  The start screen shows the temperature.
 738f51c2:07dd  draft   heating   llr     2026-12-24 08:31Z  The sensor is accurate to 1 °C.
 2 requirements
-not shown: 1 retired (show with --ended)
 ```
 
 Long texts are shortened. Times are always in UTC. Requirements that are `rejected` or `retired` no
-longer apply, so they are only shown with `--ended`.
-The log and old versions are only shown on request, and nothing is left out without saying so.
+longer apply, so they are only shown with `--all`.
+
+`shall show` shows a single requirement. The log and old versions are only shown on request, and the
+output says that they exist.
 
 ### Output
 
@@ -456,7 +457,7 @@ The log and old versions are only shown on request, and nothing is left out with
 - **`--json` is for AI agents and programs.** It works with every command, its structure is part of
   the standard, and a JSON Schema describes it exactly.
 - **JSON is short by default.** An agent gets what it needs to work with a requirement: ID, version,
-  status, content, attachments and links. Everything else comes with `--all`. The key `omitted`
+  status, content, attachments and links. Everything else comes with `--full`. The key `omitted`
   names what was left out, but only if there is something to see.
 - **Images must be looked at.** If a requirement has attachments, the output asks to look at them
   and names the commands that write them to files. An agent would otherwise easily overlook them.

@@ -481,8 +481,8 @@ the history is cut off, or if the result would still not be sound.
 
 | Command | Result |
 |---|---|
-| `shall show <id or anchor> [--all] [--log] [--versions]` | One requirement with its links in both directions |
-| `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--ended] [--all]` | All matching requirements |
+| `shall show <id or anchor> [--full] [--log] [--versions]` | One requirement with its links in both directions |
+| `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--all] [--full]` | All matching requirements |
 | `shall show <id or anchor> --attachment <name>` | The unchanged bytes of one attachment |
 | `shall diff <anchor> <anchor>` | Differences between two versions |
 | `shall check [--history]` | All findings in the whole repository, optionally compared with its history |
@@ -502,17 +502,18 @@ the history is cut off, or if the result would still not be sound.
 - If a requirement that is output has errors, the command MUST report them. It still succeeds. For
   `outdated`, this applies to all requirements named by the anchors.
 - `list` sorts by group, with each group before its subgroups and requirements without a group last,
-  and then by ID. It leaves out requirements that are `rejected` or `retired` and says how many of
-  them match, unless `--ended` is given.
+  and then by ID. It leaves out requirements that are `rejected` or `retired`, unless `--all` is
+  given. With `--json`, it says how many of them match.
 - The text output of `list` is a table with a heading and the columns ID with version, status,
   group, labels, last change and text. The text is shortened to the width of the terminal. If the
   output is not a terminal, the width is 100 characters.
 - If several conditions are given, all of them must hold. `--group` includes all
   groups below. `--labels` requires all labels given.
 - `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
-  variable `req` is the requirement in the form that `--all` yields in 8.7, without `links`,
+  variable `req` is the requirement in the form that `--full` yields in 8.7, without `links`,
   `backlinks` and `omitted`.
-- Whatever is left out MUST be mentioned, for example the existence of the log or shortened text.
+- Whatever else is left out MUST be mentioned, for example the existence of the log or shortened
+  text.
 
 ### 8.4 Outdated anchors
 
@@ -701,25 +702,25 @@ object contains the keys for the command and, if there are any, `notices`:
 
 `from` is `null` for a new requirement. `commit` is `null` if there was nothing to commit or if
 there are conflicts. `conflicts` is a list of `id`, `mine` and `theirs`, the latter two being
-requirement objects as with `--all`, without `backlinks`. It is empty if there are none. All writing
-forms of `group`, `label`, `field` and `remote` add `commit`. An entry in `remotes` additionally
-contains `newest`, the newest commit fetched. An entry in `outdated` contains `anchor`, `results`,
-and, if known, `current` (anchor), `status` and `messages`. An `unknown` anchor is returned as it
-was given.
+requirement objects as with `--full`, without `backlinks`. It is empty if there are none. All
+writing forms of `group`, `label`, `field` and `remote` add `commit`. An entry in `remotes`
+additionally contains `newest`, the newest commit fetched. An entry in `outdated` contains `anchor`,
+`results`, and, if known, `current` (anchor), `status` and `messages`. An `unknown` anchor is
+returned as it was given.
 
 A **requirement** object is short by default, since every key costs an agent part of its context.
-The option `--all` of `show` and `list` adds the rest:
+The option `--full` of `show` and `list` adds the rest:
 
 | Key | `show` | `list` | Meaning |
 |---|---|---|---|
 | `id`, `version`, `status` | always | always | |
 | `modified` | always | always | Date of the head of the log, that is, of the last change of any kind |
 | `content` | always | always | Complete, including custom fields and binding attachments |
-| `attachment` | always | `--all` | Attachments outside `content` |
-| `links` | always | `--all` | List of `type`, `target` and `state` (`current` or `unresolved`) |
-| `group`, `labels`, `rationale` | `--all` | `--all` | |
-| custom fields outside `content` | `--all` | `--all` | All declared ones |
-| `backlinks` | `--all` | `--all` | List of `type`, `source` (ID) and `state` |
+| `attachment` | always | `--full` | Attachments outside `content` |
+| `links` | always | `--full` | List of `type`, `target` and `state` (`current` or `unresolved`) |
+| `group`, `labels`, `rationale` | `--full` | `--full` | |
+| custom fields outside `content` | `--full` | `--full` | All declared ones |
+| `backlinks` | `--full` | `--full` | List of `type`, `source` (ID) and `state` |
 | `log` | `--log` | never | |
 | `versions` | `--versions` | never | Maps each version to its content |
 | `omitted` | always | always | Names of the keys that were left out |
