@@ -439,7 +439,7 @@ optional for the others, where the default message is the command with its argum
 | `shall field add <name> --type <type> --default <value> [--content]` | Declare a custom field |
 | `shall field remove <name>` | Remove or retire a custom field, see 3.4 |
 | `shall remote add <name> <url>` | Connect a partner at the newest commit of its default branch |
-| `shall remote remove <name>` | Disconnect a partner that no link needs |
+| `shall remote remove <name>` | Disconnect a partner. Fails if a link needs it, or if that cannot be determined because a partner is missing. |
 | `shall remote update <name> [<commit>] [--accept-rewritten]` | Move a partner to the given or the newest commit |
 | `shall recover [--history] [--discard] [--dry-run]` | Return to the last valid state |
 
@@ -524,8 +524,11 @@ and macros. It is evaluated for each requirement and MUST yield a boolean.
 - Names with a hyphen are written in brackets, such as `req["x-team"]`.
 - `modified` is a string. Since all times have the same form, strings can be compared directly.
   `timestamp(req.modified)` allows calculations.
+- Only requirements that match `--group` and `--labels` are evaluated, including those that are
+  `rejected` or `retired`.
 - An unknown key, a wrong type or a result that is not a boolean makes the command fail, even if
-  that only shows for one requirement. An implementation may limit the length and the cost of an
+  that only shows for one requirement. The rules of CEL apply: in `false && req.unknown` the second
+  part does not matter, so it is no error. An implementation may limit the length and the cost of an
   expression. Going beyond that makes the command fail too, never yields a part of the result.
 
 | Example | Finds |
