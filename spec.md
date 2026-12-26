@@ -141,7 +141,7 @@ readers.
 | Key | Type | Required |
 |---|---|---|
 | `id` | hash of the table without `id` | yes |
-| `name` | string that matches `[a-z0-9]+([.-][a-z0-9]+)*` | no |
+| `name` | string that matches `[a-z0-9]+([.-][a-z0-9]+)*` | yes |
 | `description` | string, not empty | no |
 | `date` | date and time in UTC, whole seconds | yes |
 | `author` | string, `Name <email>` | yes |
@@ -488,7 +488,7 @@ optional for the others, where the default message is the command with its argum
 | `shall remote add <name> <url>` | Connect a partner at the newest commit of its default branch |
 | `shall remote remove <name>` | Disconnect a partner. Fails if a link needs it, or if that cannot be determined because a partner is missing. |
 | `shall remote update <name> [<commit>] [--accept-rewritten]` | Move a partner to the given or the newest commit |
-| `shall snapshot new [--name <name>] [--description <text>]` | Freeze the current state |
+| `shall snapshot new --name <name> [--description <text>]` | Freeze the current state |
 | `shall recover [--history] [--discard] [--dry-run]` | Return to the last valid state |
 
 `shall init` changes nothing in an existing Shall repository. It fails inside the working tree of a

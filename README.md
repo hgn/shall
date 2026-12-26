@@ -273,7 +273,7 @@ $ shall show 37e4c5ad --snapshot release-1.0
 ```
 
 It is a small directory with two files. `refs.txt` lists every requirement with its version and its
-latest log entry, `meta.toml` holds date, author, and optionally a name and a description:
+latest log entry, `meta.toml` holds name, date, author, and optionally a description:
 
 ```
 snapshots/
