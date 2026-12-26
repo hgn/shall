@@ -442,10 +442,12 @@ $ shall list
 ID             STATUS  GROUP     LABELS  MODIFIED           TEXT
 30d0da34:9ad4  active  gui:left  hlr     2026-12-26 12:05Z  The start screen shows the temperature.
 738f51c2:07dd  draft   heating   llr     2026-12-24 08:31Z  The sensor is accurate to 1 °C.
-2 requirements, 1 ended not shown (--ended)
+2 requirements
+not shown: 1 retired (show with --ended)
 ```
 
-Long texts are shortened. Times are always in UTC.
+Long texts are shortened. Times are always in UTC. Requirements that are `rejected` or `retired` no
+longer apply, so they are only shown with `--ended`.
 The log and old versions are only shown on request, and nothing is left out without saying so.
 
 ### Output
