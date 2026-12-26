@@ -495,7 +495,8 @@ the history is cut off, or if the result would still not be sound.
   unasked. `--attachment` refuses to write binary data to a terminal, that is, data that is not
   valid UTF-8 or contains control characters other than LF, CR and tab. It fails if the file does
   not match its hash. For an old anchor, the attachments of the old content come first, then the
-  current illustrations.
+  current illustrations. If both have an attachment with the requested name, the one in `content` is
+  returned.
 - `--group` and `--labels` with an undeclared name are an error.
 - If a requirement that is output has errors, the command MUST report them. It still succeeds. For
   `outdated`, this applies to all requirements named by the anchors.
@@ -601,7 +602,8 @@ over and nothing is sent. The way out is `shall recover --history` followed by `
 copy that has the manipulated state. Afterwards the other copies accept the origin again and report
 `history-repaired`. `shall clone` makes the same comparison for the whole history. It reports the
 findings but still succeeds, so that the copy can be used for the repair. `remote-missing` does not
-prevent an exchange, it is only reported.
+prevent an exchange, it is only reported. A manipulation that is already part of the current branch
+is not noticed here, only by `shall check --history`.
 
 **Other files.** Files not named in section 2 are merged by Git. If that yields a conflict,
 `shall sync` fails and names them.
@@ -624,12 +626,13 @@ there is no origin. The exit code is not affected.
 **Rewritten history.** If the newest commit of the branch at the origin does not descend from the
 one fetched before, its history was rewritten. `shall sync` then keeps the earlier state and fails.
 Rewriting the history of the origin is not supported, and there is no command to accept it. Whoever
-does it anyway has to repair all copies by hand. For an address that is used for the first time,
-there is no earlier state to compare with. If the newest commit of a partner does not descend from
-the recorded one, its earlier state is kept as well, but the exchange continues and the partner is
-reported with the notice `remote-rewritten`. A partner that cannot be reached is reported as
-`remote-unreachable`. `shall remote update` refuses a commit that is neither before nor after the
-recorded one in the history, unless `--accept-rewritten` is given.
+does it anyway has to replace all copies by hand, with a new `shall clone` in which changes that
+were not sent are repeated. For an address that is used for the first time, there is no earlier
+state to compare with. If the newest commit of a partner does not descend from the recorded one, its
+earlier state is kept as well, but the exchange continues and the partner is reported with the
+notice `remote-rewritten`. A partner that cannot be reached is reported as `remote-unreachable`.
+`shall remote update` refuses a commit that is neither before nor after the recorded one in the
+history, unless `--accept-rewritten` is given.
 
 ### 8.6 Plumbing
 
@@ -662,10 +665,10 @@ agents should rely on it. Their interface is `--json`. It is never turned on imp
 prefix that is unique at the time of output and has at least four characters.
 
 With `--json`, every command writes exactly one JSON object to standard output. The directory
-`schema/` of this standard contains a JSON Schema (draft 2020-12) for the output of each command. If
-a schema and this text differ, the text is right. IDs, versions and
-commits are always complete. The object contains the keys for the command and, if there are any,
-`notices`:
+`schema/` of this standard contains a JSON Schema (draft 2020-12) for the output of each command.
+The output of a command that failed follows `error.json` instead. If a schema and this text differ,
+the text is right. `--help` always prints text. IDs, versions and commits are always complete. The
+object contains the keys for the command and, if there are any, `notices`:
 
 | Command | Keys |
 |---|---|
