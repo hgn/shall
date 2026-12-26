@@ -559,7 +559,7 @@ an agent can examine that.
 Shall, the standard, leads and the `shall` tool is its reference implementation. If they differ, the
 standard is right. The project consists of:
 
-1. **The specification**, openly licensed, with its own version number recorded in each repository.
+1. **The specification**, free for any use, with its own version number recorded in each repository.
 2. **Test cases** with expected results, so that anyone can check their own implementation, and
    JSON Schemas for the output of every command.
 3. **`shall`**, a single program written in Go, without runtime dependencies other than Git.
@@ -571,5 +571,15 @@ The project manages its own requirements with `shall`.
 - How author and agent can be overridden
 - Signed log entries for environments that need proof of who made a change
 - Moving a repository to a newer version of the specification
-- License
 - Trademark check of the name before publication
+
+## License
+
+Do whatever you want with it, nobody has to be named.
+
+- The program and the schemas (`cmd/`, `internal/`, `schema/`) are under the
+  [BSD Zero Clause License](LICENSE).
+- The texts (`README.md`, `spec.md`, `foundations.md`) are dedicated to the public domain with
+  [CC0 1.0](LICENSE-CC0).
+
+The libraries that the program uses have their own licenses.
