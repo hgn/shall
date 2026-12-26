@@ -52,6 +52,15 @@ func validTarget(ctx context.Context, git gitx.Repo, commits []string) (int, err
 	return 0, failf("no commit holds a valid Shall repository, nothing was changed")
 }
 
+// describe names a commit by its short hash and subject.
+func describe(ctx context.Context, res *result, git gitx.Repo, commit string) (string, error) {
+	subject, err := git.Subject(ctx, commit)
+	if err != nil {
+		return "", err
+	}
+	return res.short.commit(commit, git.Short(ctx, commit)) + " " + subject, nil
+}
+
 // soundTarget returns the position of the newest sound commit of 7.1.
 func soundTarget(ctx context.Context, git gitx.Repo, commits []string) (int, bool, error) {
 	h, err := walkHistory(ctx, git, commits[0], nil)
@@ -73,9 +82,9 @@ func soundTarget(ctx context.Context, git gitx.Repo, commits []string) (int, boo
 			for _, l := range lost {
 				lines = append(lines, describeLost(l))
 			}
-			return 0, false, failf("returning to %.8s would not make the history sound, "+
+			return 0, false, failf("returning to %s would not make the history sound, "+
 				"nothing was changed, the lines have to be merged:\n  %s",
-				id, strings.Join(lines, "\n  "))
+				git.Short(ctx, id), strings.Join(lines, "\n  "))
 		}
 		return i, h.Incomplete, nil
 	}
@@ -194,13 +203,13 @@ func runRecover(ctx context.Context, in *invocation) (*result, error) {
 		return res, nil
 	}
 	for _, c := range takenBack {
-		line, err := git.Describe(ctx, c)
+		line, err := describe(ctx, res, git, c)
 		if err != nil {
 			return nil, err
 		}
 		res.printf("%staken back: %s\n", would, line)
 	}
-	restored, err := git.Describe(ctx, commits[target])
+	restored, err := describe(ctx, res, git, commits[target])
 	if err != nil {
 		return nil, err
 	}

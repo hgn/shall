@@ -167,12 +167,12 @@ func (in *invocation) showAttachment(req *repo.Requirement, content map[string]a
 }
 
 func runShow(ctx context.Context, in *invocation) (*result, error) {
-	const form = "show <id or anchor> [--all] [--log] [--versions] | --attachment <name>"
+	const form = "show <id or anchor> [--full] [--log] [--versions] | --attachment <name>"
 	if err := in.wantArgs(1, 1, form); err != nil {
 		return nil, err
 	}
 	name, wantAttachment := in.flag("--attachment")
-	if wantAttachment && (in.has("--all") || in.has("--log") || in.has("--versions")) {
+	if wantAttachment && (in.has("--full") || in.has("--log") || in.has("--versions")) {
 		return nil, failf("usage: shall %s", form)
 	}
 	r, errs, err := in.load(ctx)
@@ -189,7 +189,7 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	}
 	content, ok := req.ContentOf(version)
 	if !ok {
-		return nil, &failure{message: fmt.Sprintf("there is no content for version %.8s", version),
+		return nil, &failure{message: fmt.Sprintf("there is no content for version %.4s", version),
 			errors: in.warnings}
 	}
 	if wantAttachment {
@@ -199,17 +199,18 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 
 	res := newResult()
 	o := requirementObject(r, req, version, content, shape{
-		all: in.has("--all"), log: in.has("--log"), versions: in.has("--versions")})
+		full: in.has("--full"), log: in.has("--log"), versions: in.has("--versions")})
 	out := links(r, req)
 	back := backlinks(r, req.ID)
 
-	res.printf("%s  %s\n", r.ShortAnchor(req.ID, version), req.Status)
+	res.printf("%s  %s\n", res.short.anchor(r, req.ID, version), req.Status)
+	res.printf("modified: %s\n", modified(req, repo.TextDate))
 	if r.Requirements[req.ID] == nil {
 		res.printf("from partner %s, read-only\n", r.Foreign[req.ID].Partner)
 	}
 	if old {
 		res.printf("not current, the current version is %s\n",
-			r.ShortAnchor(req.ID, req.Version()))
+			res.short.anchor(r, req.ID, req.Version()))
 	}
 	if len(req.Group) > 0 {
 		res.printf("group: %s\n", repo.JoinGroup(req.Group))
@@ -233,10 +234,10 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	}
 	for _, l := range out {
 		res.printf("link: %s %s  %s\n", l.Type,
-			r.ShortAnchor(l.link.Target, l.link.Version), l.State)
+			res.short.anchor(r, l.link.Target, l.link.Version), l.State)
 	}
 	for _, b := range back {
-		res.printf("backlink: %s by %s  %s\n", b.Type, r.ShortID(b.Source), b.State)
+		res.printf("backlink: %s by %s  %s\n", b.Type, res.short.id(r, b.Source), b.State)
 	}
 
 	if in.has("--log") {
@@ -249,7 +250,7 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	if in.has("--versions") {
 		for _, v := range req.LogVersions() {
 			if c, ok := req.ContentOf(v); ok && v != version {
-				res.printf("version %s:\n", r.ShortVersion(req.ID, v))
+				res.printf("version %s:\n", res.short.version(r, req.ID, v))
 				printContent(res, req, c)
 			}
 		}
@@ -271,7 +272,7 @@ func runShow(ctx context.Context, in *invocation) (*result, error) {
 	res.json["current"] = !old
 	if n := viewAttachments(req, content, req.ID+":"+version); n != nil {
 		res.json["notices"] = []repo.Finding{*n}
-		short := viewAttachments(req, content, r.ShortAnchor(req.ID, version))
+		short := viewAttachments(req, content, res.short.anchor(r, req.ID, version))
 		res.printf("notice: %s\n", short.Message)
 	}
 	return res, nil
@@ -282,8 +283,14 @@ func printEntry(res *result, r *repo.Repository, id string, e repo.Entry) {
 	if e.Agent != "" {
 		who += " via " + e.Agent
 	}
-	res.printf("  %.4s  %s  %s  %s\n", e.ID, r.ShortVersion(id, e.Version),
-		e.Date.Format(repo.DateFormat), who)
+	var entries []string
+	if req := r.Lookup(id); req != nil {
+		for _, other := range req.Log {
+			entries = append(entries, other.ID)
+		}
+	}
+	res.printf("  %s  %s  %s  %s\n", res.short.hash(e.ID, entries),
+		res.short.version(r, id, e.Version), e.Date.UTC().Format(repo.TextDate), who)
 	res.printf("        %s\n", strings.ReplaceAll(e.Message, "\n", "\n        "))
 	for _, k := range slices.Sorted(maps.Keys(e.Set)) {
 		switch v := e.Set[k].(type) {
@@ -316,91 +323,6 @@ func printEntry(res *result, r *repo.Repository, id string, e repo.Entry) {
 	}
 }
 
-const listWidth = 60
-
-// shorten returns the beginning of the first line and whether text is missing.
-func shorten(s string) (string, bool) {
-	line, _, cut := strings.Cut(s, "\n")
-	if r := []rune(line); len(r) > listWidth {
-		return string(r[:listWidth]), true
-	}
-	return line, cut
-}
-
-func runList(ctx context.Context, in *invocation) (*result, error) {
-	if in.has("--filter") {
-		return nil, failf("list --filter is not implemented in this prototype")
-	}
-	if err := in.wantArgs(0, 0, "list [--group <group>] [--labels <labels>] [--all]"); err != nil {
-		return nil, err
-	}
-	r, errs, err := in.load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var group []string
-	if g, ok := in.flag("--group"); ok {
-		group = strings.Split(g, ":")
-		if !r.Config.HasGroup(group) {
-			return nil, failf("group %q is not declared", g)
-		}
-	}
-	var labels []string
-	if l, ok := in.flag("--labels"); ok {
-		for _, label := range strings.Split(l, ",") {
-			label = strings.TrimSpace(label)
-			if !slices.Contains(r.Config.Labels, label) {
-				return nil, failf("label %q is not declared", label)
-			}
-			labels = append(labels, label)
-		}
-	}
-
-	res := newResult()
-	list := []map[string]any{}
-	var output []string
-	for _, id := range r.IDs() {
-		req := r.Requirements[id]
-		if len(req.Group) < len(group) || !slices.Equal(req.Group[:len(group)], group) ||
-			slices.ContainsFunc(labels, func(l string) bool {
-				return !slices.Contains(req.Labels, l)
-			}) {
-			continue
-		}
-		list = append(list, requirementObject(r, req, req.Version(), req.Content,
-			shape{list: true, all: in.has("--all")}))
-		output = append(output, id)
-
-		text, cut := shorten(req.Text())
-		if cut {
-			text += "... (shortened)"
-		}
-		res.printf("%s  %s", r.ShortAnchor(id, req.Version()), req.Status)
-		if len(req.Group) > 0 {
-			res.printf("  %s", repo.JoinGroup(req.Group))
-		}
-		if len(req.Labels) > 0 {
-			res.printf("  [%s]", strings.Join(req.Labels, ","))
-		}
-		res.printf("  %s\n", text)
-	}
-	// A requirement that cannot be read at all is left out, which has to be said.
-	for _, f := range errs {
-		for _, id := range f.IDs {
-			if r.Requirements[id] == nil {
-				output = append(output, id)
-			}
-		}
-	}
-	in.concern(errs, output...)
-	res.json["requirements"] = list
-	if len(list) > 0 {
-		res.printf("omitted: formal, fields, rationale, attachments, links, log, versions " +
-			"(shall show <id>)\n")
-	}
-	return res, nil
-}
-
 func runDiff(ctx context.Context, in *invocation) (*result, error) {
 	if err := in.wantArgs(2, 2, "diff <anchor> <anchor>"); err != nil {
 		return nil, err
@@ -424,10 +346,10 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 		c, ok := req.ContentOf(version)
 		if !ok {
 			return nil, &failure{
-				message: fmt.Sprintf("there is no content for version %.8s", version), errors: errs}
+				message: fmt.Sprintf("there is no content for version %.4s", version), errors: errs}
 		}
 		ids = append(ids, req.ID)
-		contents[i], anchors[i] = c, r.ShortAnchor(req.ID, version)
+		contents[i], anchors[i] = c, res.short.anchor(r, req.ID, version)
 		key := []string{"from", "to"}[i]
 		res.json[key] = map[string]any{"anchor": req.ID + ":" + version,
 			"content": contentView(req, c)}
@@ -449,7 +371,13 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 		for i, sign := range []string{"-", "+"} {
 			if k == "attachment" {
 				for _, a := range repo.ContentAttachments(contents[i]) {
-					res.printf("%s %s  %s  %.8s  %q\n", sign, a.Name, a.Type, a.Hash, a.Description)
+					var hashes []string
+					for _, other := range slices.Concat(repo.ContentAttachments(contents[0]),
+						repo.ContentAttachments(contents[1])) {
+						hashes = append(hashes, other.Hash)
+					}
+					res.printf("%s %s  %s  %s  %q\n", sign, a.Name, a.Type,
+						res.short.hash(a.Hash, hashes), a.Description)
 				}
 				continue
 			}
@@ -498,7 +426,7 @@ func runCheck(ctx context.Context, in *invocation) (*result, error) {
 	for _, e := range errs {
 		id := ""
 		if len(e.IDs) > 0 {
-			id = shortIDs(r, e.IDs) + "  "
+			id = shortIDs(res, r, e.IDs) + "  "
 		}
 		res.printf("error: %s%s  %s\n", id, e.Code, e.Message)
 		res.code = ExitFindings
@@ -531,9 +459,9 @@ func unreadable(r *repo.Repository, errs []repo.Finding, prefix string) []string
 	return out
 }
 
-// judge compares one anchor with a state. The second result is the short form
-// for text output.
-func judge(r *repo.Repository, anchor string) (*outdatedView, string, error) {
+// judge compares one anchor with a state. The second result is the form for text
+// output.
+func judge(res *result, r *repo.Repository, anchor string) (*outdatedView, string, error) {
 	id, short, _ := strings.Cut(anchor, ":")
 	if id == "" || short == "" || strings.Contains(short, ":") {
 		return nil, "", failf("%q is not an anchor <id>:<version>, a bare ID always means "+
@@ -566,7 +494,7 @@ func judge(r *repo.Repository, anchor string) (*outdatedView, string, error) {
 		return nil, "", nil
 	}
 	v.Current, v.Status = req.Anchor(), req.Status
-	return v, r.ShortAnchor(req.ID, version), nil
+	return v, res.short.anchor(r, req.ID, version), nil
 }
 
 func runOutdated(ctx context.Context, in *invocation) (*result, error) {
@@ -620,7 +548,7 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 		} else {
 			ids = append(ids, unreadable(r, errs, id)...)
 		}
-		v, shown, err := judge(r, a)
+		v, shown, err := judge(res, r, a)
 		if err != nil {
 			return nil, err
 		}
@@ -633,7 +561,7 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 		res.printf("%s", shown)
 		if v.Messages != nil {
 			id, version, _ := strings.Cut(v.Current, ":")
-			res.printf("  changed  -> %s", r.ShortVersion(id, version))
+			res.printf("  changed  -> %s", res.short.version(r, id, version))
 		}
 		for _, what := range v.Results {
 			switch what {

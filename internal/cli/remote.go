@@ -50,9 +50,12 @@ func runRemote(ctx context.Context, in *invocation) (*result, error) {
 		views := remoteViews(ctx, store, r.Config.Remotes)
 		res.json["remotes"] = views
 		for _, v := range views {
-			res.printf("%s  %s  %.12s", v.Name, v.URL, v.Commit)
+			copy := store.Repo(v.URL)
+			commit := res.short.commit(v.Commit, copy.Short(ctx, v.Commit))
+			res.printf("%s  %s  %s", v.Name, v.URL, commit)
 			if v.Newest != "" && v.Newest != v.Commit {
-				res.printf("  newer fetched: %.12s", v.Newest)
+				res.printf("  newer fetched: %s",
+					res.short.commit(v.Newest, copy.Short(ctx, v.Newest)))
 			}
 			res.printf("\n")
 		}
@@ -187,8 +190,8 @@ func (m *mutation) moveTo(ctx context.Context, r repo.Remote, given []string, ac
 			related = related || ok
 		}
 		if !related {
-			return "", failf("%.12s is neither before nor after the recorded commit, "+
-				"--accept-rewritten takes it anyway", commit)
+			return "", failf("%s is neither before nor after the recorded commit, "+
+				"--accept-rewritten takes it anyway", copy.Short(ctx, commit))
 		}
 	} else if rewritten {
 		*accepted = func() error { return m.partners.Accept(ctx, r.URL, incoming) }

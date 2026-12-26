@@ -42,14 +42,14 @@ func TestRequirementShape(t *testing.T) {
 		keys, omitted string
 	}{
 		{"short", []string{"show", full},
-			"attachment content id links omitted status version",
-			"group rationale x-n backlinks log"},
-		{"all", []string{"show", full, "--all"},
-			"attachment backlinks content group id labels links omitted rationale status " +
-				"version x-n x-s",
+			"attachment content group id labels links modified omitted status version",
+			"rationale x-n backlinks log"},
+		{"all", []string{"show", full, "--full"},
+			"attachment backlinks content group id labels links modified omitted rationale " +
+				"status version x-n x-s",
 			"log"},
 		{"nothing to say", []string{"show", plain},
-			"attachment content id links omitted status version", "log"},
+			"attachment content group id labels links modified omitted status version", "log"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := s.at(s.dir)
@@ -67,9 +67,9 @@ func TestRequirementShape(t *testing.T) {
 		!strings.Contains(out, `"omitted":["links","log"]`) {
 		t.Errorf("list: %s", out)
 	}
-	if out := s.ok("list", "--all", "--json"); !strings.Contains(out, `"links":[{`) ||
+	if out := s.ok("list", "--full", "--json"); !strings.Contains(out, `"links":[{`) ||
 		strings.Contains(out, `"log":`) {
-		t.Errorf("list --all: %s", out)
+		t.Errorf("list --full: %s", out)
 	}
 	s.ok("modify", full, "--text", "full again", "-m", "m")
 	o := s.json(ExitOK, "show", anchor).Requirement
@@ -253,4 +253,17 @@ func TestSyncMissingPartner(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	a.ok("sync")
+	// A link into the missing partner can still be removed.
+	var mine string
+	ids, _ := listedIDs(t, b)
+	for _, id := range ids {
+		if b.json(ExitOK, "show", id).Requirement["content"].(map[string]any)["text"] == "mine" {
+			mine = id
+		}
+	}
+	b.ok("modify", mine, "--status", "active", "-m", "m")
+	b.ok("unlink", mine, "refines", target[:8], "-m", "m")
+	if r := b.json(ExitOK, "show", mine); len(r.Requirement["links"].([]any)) != 0 {
+		t.Errorf("%+v", r.Requirement)
+	}
 }

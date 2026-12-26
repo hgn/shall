@@ -64,10 +64,16 @@ func (r *Repository) Resolve(s string) (req *Requirement, version string, err er
 	return req, version, err
 }
 
-// shortest returns the shortest prefix of s, at least minPrefix long, that no
-// other candidate shares.
-func shortest(s string, candidates []string) string {
-	n := min(minPrefix, len(s))
+// The lengths to which IDs and hashes are shortened in text (section 8.7).
+const (
+	ShortUUID = 8
+	ShortHash = 4
+)
+
+// UniqueLength returns the length of the shortest prefix of s, at least minimum,
+// that no other candidate shares. A prefix of a UUID never ends with a hyphen.
+func UniqueLength(s string, candidates []string, minimum int) int {
+	n := min(minimum, len(s))
 	for _, c := range candidates {
 		if c == s {
 			continue
@@ -76,11 +82,26 @@ func shortest(s string, candidates []string) string {
 			n++
 		}
 	}
+	return len(Cut(s, n))
+}
+
+// Cut returns the first n characters of an ID or hash, one more if they would
+// end with a hyphen.
+func Cut(s string, n int) string {
+	if n >= len(s) {
+		return s
+	}
+	if n > 0 && s[n-1] == '-' {
+		n++
+	}
 	return s[:n]
 }
 
-// ShortID abbreviates a requirement ID for text output.
-func (r *Repository) ShortID(id string) string { return shortest(id, r.AllIDs()) }
+// ShortID abbreviates a requirement ID for a message. Output that names several
+// makes them equally long instead.
+func (r *Repository) ShortID(id string) string {
+	return id[:UniqueLength(id, r.AllIDs(), ShortUUID)]
+}
 
 // ShortVersion abbreviates a version of the given requirement.
 func (r *Repository) ShortVersion(id, version string) string {
@@ -88,10 +109,10 @@ func (r *Repository) ShortVersion(id, version string) string {
 	if req := r.Lookup(id); req != nil {
 		candidates = req.LogVersions()
 	}
-	return shortest(version, candidates)
+	return version[:UniqueLength(version, candidates, ShortHash)]
 }
 
-// ShortAnchor abbreviates an anchor for text output.
+// ShortAnchor abbreviates an anchor for a message.
 func (r *Repository) ShortAnchor(id, version string) string {
 	return r.ShortID(id) + ":" + r.ShortVersion(id, version)
 }

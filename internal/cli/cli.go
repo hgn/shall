@@ -37,14 +37,16 @@ type Env struct {
 	// one.
 	Terminal      bool
 	StdinTerminal bool
+	// Width is the number of columns of the terminal, 0 if there is none.
+	Width int
 }
 
 const usage = `usage: shall <command> [arguments] [--json]
 
 read:
-  show <id or anchor> [--all] [--log] [--versions]
+  show <id or anchor> [--full] [--log] [--versions]
   show <id or anchor> --attachment <name>
-  list [--group <group>] [--labels <labels>] [--all]
+  list [--filter <expr>] [--group <group>] [--labels <labels>] [--all] [--full]
   diff <anchor> <anchor>
   check [--history]
   outdated [--against <commit or branch>] <anchor>... | -
@@ -85,6 +87,7 @@ type result struct {
 	raw  []byte // replaces text for the bytes of an attachment
 	// remind is set for write commands and check, see reminder.
 	remind bool
+	short  short
 }
 
 func newResult() *result { return &result{json: map[string]any{}} }
@@ -131,8 +134,9 @@ func init() {
 		"sync":   {run: runSync, flags: []string{"-m", "--mine", "--theirs"}, fields: true},
 		"remote": {run: runRemote, flags: []string{"-m", "--accept-rewritten"}},
 		"show": {run: runShow, flags: []string{
-			"--all", "--log", "--versions", "--attachment"}},
-		"list":     {run: runList, flags: []string{"--group", "--labels", "--filter", "--all"}},
+			"--full", "--log", "--versions", "--attachment"}},
+		"list": {run: runList, flags: []string{
+			"--group", "--labels", "--filter", "--all", "--full"}},
 		"diff":     {run: runDiff},
 		"check":    {run: runCheck, flags: []string{"--history"}},
 		"outdated": {run: runOutdated, flags: []string{"--against"}},
@@ -155,7 +159,7 @@ var options = map[string]bool{
 	"--attachment": true, "--filter": true, "--against": true, "--object-format": true,
 	"--mine": true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
 	"--content": false, "--discard": false, "--dry-run": false, "--history": false, "--log": false, "--versions": false,
-	"--all": false, "--json": false, "--help": false, "-h": false,
+	"--all": false, "--full": false, "--json": false, "--help": false, "-h": false,
 }
 
 var fieldOptions = []string{
@@ -172,6 +176,7 @@ type invocation struct {
 	stdin bool     // standard input has been used
 
 	warnings []repo.Finding
+	ids      []string // of the repository, to shorten them in findings
 }
 
 func (in *invocation) has(flag string) bool {
@@ -328,13 +333,13 @@ func Run(ctx context.Context, env Env, args []string) int {
 		res, err = commands[in.name].run(ctx, in)
 	}
 	if err != nil {
-		return report(env, asJSON, err)
+		return report(env, asJSON, err, in.ids)
 	}
 
 	if len(in.warnings) > 0 {
 		res.json["errors"] = in.warnings
 		for _, f := range in.warnings {
-			fmt.Fprintf(env.Stderr, "error: %s\n", findingText(f))
+			fmt.Fprintf(env.Stderr, "error: %s\n", findingText(f, in.ids))
 		}
 	}
 	if res.remind {
@@ -342,7 +347,7 @@ func Run(ctx context.Context, env Env, args []string) int {
 	}
 	out := res.raw
 	if out == nil {
-		out = []byte(res.text.String())
+		out = []byte(res.short.expand(res.text.String()))
 	}
 	if asJSON {
 		err = writeJSON(env.Stdout, res.json)
@@ -388,7 +393,7 @@ func (r *result) report(errs []repo.Finding) {
 	}
 	r.json["errors"] = errs
 	for _, f := range errs {
-		r.printf("error: %s\n", findingText(f))
+		r.printf("error: %s\n", findingText(f, nil))
 	}
 }
 
@@ -411,7 +416,7 @@ func writeJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
-func report(env Env, asJSON bool, err error) int {
+func report(env Env, asJSON bool, err error, ids []string) int {
 	var f *failure
 	if !errors.As(err, &f) {
 		f = &failure{message: err.Error()}
@@ -431,15 +436,20 @@ func report(env Env, asJSON bool, err error) int {
 	}
 	fmt.Fprintln(env.Stderr, "shall:", f.message)
 	for _, e := range f.errors {
-		fmt.Fprintf(env.Stderr, "error: %s\n", findingText(e))
+		fmt.Fprintf(env.Stderr, "error: %s\n", findingText(e, ids))
 	}
 	return ExitFailed
 }
 
-func findingText(f repo.Finding) string {
+// findingText shortens the IDs so that they are unique among all.
+func findingText(f repo.Finding, all []string) string {
+	length := repo.ShortUUID
+	for _, id := range f.IDs {
+		length = max(length, repo.UniqueLength(id, all, repo.ShortUUID))
+	}
 	var ids []string
 	for _, id := range f.IDs {
-		ids = append(ids, fmt.Sprintf("%.8s", id))
+		ids = append(ids, repo.Cut(id, length))
 	}
 	if len(ids) == 0 {
 		return f.Code + "  " + f.Message
@@ -468,6 +478,9 @@ func (in *invocation) load(ctx context.Context) (*repo.Repository, []repo.Findin
 		return nil, nil, err
 	}
 	r, errs, _, err := loadWorktree(ctx, git)
+	if err == nil {
+		in.ids = r.AllIDs()
+	}
 	return r, errs, err
 }
 

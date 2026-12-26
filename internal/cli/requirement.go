@@ -13,10 +13,18 @@ import (
 // shape says which parts of a requirement object are asked for (section 8.7).
 type shape struct {
 	list     bool // as in list, which is shorter than show
-	all      bool // --all
+	full     bool // --full
 	log      bool // --log
 	versions bool // --versions
 	conflict bool // full, without backlinks
+}
+
+// modified is the date of the head of the log, the last change of any kind.
+func modified(req *repo.Requirement, layout string) string {
+	if len(req.Log) == 0 {
+		return ""
+	}
+	return req.Log[len(req.Log)-1].Date.UTC().Format(layout)
 }
 
 // requirementObject renders one version of a requirement. What is left out is
@@ -30,6 +38,9 @@ func requirementObject(r *repo.Repository, req *repo.Requirement, version string
 		"status":  req.Status,
 		"content": contentView(req, content),
 	}
+	if len(req.Log) > 0 {
+		o["modified"] = modified(req, repo.DateFormat)
+	}
 	if r.Requirements[req.ID] == nil {
 		o["partner"] = r.Foreign[req.ID].Partner
 	}
@@ -42,9 +53,10 @@ func requirementObject(r *repo.Repository, req *repo.Requirement, version string
 			omitted = append(omitted, key)
 		}
 	}
-	full := want.all || want.conflict
-	part("group", req.Group, full, len(req.Group) > 0)
-	part("labels", req.Labels, full, len(req.Labels) > 0)
+	full := want.full || want.conflict
+	// Both are lists in every object, to find the way in an overview.
+	o["group"] = append([]string{}, req.Group...)
+	o["labels"] = append([]string{}, req.Labels...)
 	part("rationale", req.Rationale, full, req.Rationale != "")
 	fields := r.ConfigOf(req.ID).Fields
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
@@ -62,7 +74,7 @@ func requirementObject(r *repo.Repository, req *repo.Requirement, version string
 	out := links(r, req)
 	part("links", out, full || !want.list, len(out) > 0)
 	back := backlinks(r, req.ID)
-	part("backlinks", back, want.all, len(back) > 0)
+	part("backlinks", back, want.full, len(back) > 0)
 
 	entries := []map[string]any{}
 	for _, e := range req.Log {
@@ -96,7 +108,8 @@ var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:][A-Za-z0-9_./:-]*$`)
 // shellWord quotes a word for a POSIX shell. Names of a valid repository never
 // need it, but show also works on an invalid one.
 func shellWord(s string) string {
-	if plainWord.MatchString(s) {
+	// The marks of short forms become plain hex digits, see short.
+	if plainWord.MatchString(marked.ReplaceAllString(s, "0")) {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

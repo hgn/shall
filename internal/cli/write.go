@@ -21,9 +21,10 @@ import (
 
 // mutation collects the changes of one write command.
 type mutation struct {
-	repo  *repo.Repository // the state before the command
-	snap  repo.Snapshot
-	files map[string][]byte
+	repo    *repo.Repository // the state before the command
+	missing []repo.Finding   // partners that have not been fetched
+	snap    repo.Snapshot
+	files   map[string][]byte
 
 	identity gitx.Identity
 	author   string
@@ -136,12 +137,15 @@ func (in *invocation) write(ctx context.Context, message string,
 	if err != nil {
 		return nil, err
 	}
+	in.ids = before.AllIDs()
+	// A partner that has not been fetched is only reported.
+	errs, missing := blocking(errs)
 	if len(errs) > 0 {
 		return nil, &failure{message: "the repository is invalid, nothing was changed " +
 			"(shall recover returns to the last valid state)", errors: errs}
 	}
 
-	m := &mutation{repo: before, snap: snap, files: map[string][]byte{}, message: message,
+	m := &mutation{missing: missing, repo: before, snap: snap, files: map[string][]byte{}, message: message,
 		heads: map[string]string{}, git: git, partners: store,
 		refusal: "the result would be invalid, nothing was changed"}
 	if err := in.author(ctx, git, m); err != nil {
@@ -163,9 +167,11 @@ func (in *invocation) write(ctx context.Context, message string,
 	if err != nil {
 		return nil, err
 	}
+	errs, missing = blocking(errs)
 	if len(errs) > 0 {
 		return nil, &failure{message: m.refusal, errors: errs}
 	}
+	in.warnings = append(in.warnings, missing...)
 	out := &outcome{repo: result, changed: m.changed}
 	if len(m.files) == 0 {
 		return out, nil
@@ -180,6 +186,19 @@ func (in *invocation) write(ctx context.Context, message string,
 	}
 	out.commit, err = git.Commit(ctx, m.files, in.commitMessage(message), m.identity.Env())
 	return out, err
+}
+
+// blocking separates the errors that stop a write command from the partners
+// that are missing.
+func blocking(errs []repo.Finding) (stop, missing []repo.Finding) {
+	for _, f := range errs {
+		if f.Code == "remote-missing" {
+			missing = append(missing, f)
+		} else {
+			stop = append(stop, f)
+		}
+	}
+	return stop, missing
 }
 
 // commitMessage defaults to the command itself.
@@ -385,9 +404,9 @@ func writeResult(o *outcome, show bool) *result {
 		if !show {
 			break
 		}
-		to := o.repo.ShortAnchor(c.ID, c.To)
+		to := res.short.anchor(o.repo, c.ID, c.To)
 		if c.From != nil && *c.From != c.To {
-			res.printf("%s -> %s  %s\n", o.repo.ShortAnchor(c.ID, *c.From), to, c.Status)
+			res.printf("%s -> %s  %s\n", res.short.anchor(o.repo, c.ID, *c.From), to, c.Status)
 		} else {
 			res.printf("%s  %s\n", to, c.Status)
 		}
@@ -410,14 +429,14 @@ func addNotices(res *result, r *repo.Repository, notices []repo.Finding) {
 	}
 	res.json["notices"] = notices
 	for _, n := range notices {
-		res.printf("notice: %s  %s  %s\n", shortIDs(r, n.IDs), n.Code, n.Message)
+		res.printf("notice: %s  %s  %s\n", shortIDs(res, r, n.IDs), n.Code, n.Message)
 	}
 }
 
-func shortIDs(r *repo.Repository, ids []string) string {
+func shortIDs(res *result, r *repo.Repository, ids []string) string {
 	short := make([]string, len(ids))
 	for i, id := range ids {
-		short[i] = r.ShortID(id)
+		short[i] = res.short.id(r, id)
 	}
 	return strings.Join(short, ",")
 }
@@ -566,6 +585,28 @@ func prepareUnlink(in *invocation) (func(*mutation) error, error) {
 	return in.changeLink(true)
 }
 
+// linkTo finds the link of the type whose target matches the argument, -1 if
+// there is none.
+func (m *mutation) linkTo(req *repo.Requirement, typ, arg string) (int, error) {
+	prefix, version, _ := strings.Cut(arg, ":")
+	var targets []string
+	for _, l := range req.Links {
+		if l.Type == typ {
+			targets = append(targets, l.Target)
+		}
+	}
+	target, err := repo.MatchID(prefix, targets)
+	if errors.Is(err, repo.ErrUnknown) {
+		return -1, nil
+	}
+	if err != nil {
+		return -1, err
+	}
+	return slices.IndexFunc(req.Links, func(l repo.Link) bool {
+		return l.Type == typ && l.Target == target && strings.HasPrefix(l.Version, version)
+	}), nil
+}
+
 func (in *invocation) changeLink(remove bool) (func(*mutation) error, error) {
 	if err := in.wantArgs(3, 3, in.name+" <id> <type> <id> -m <message>"); err != nil {
 		return nil, err
@@ -579,14 +620,33 @@ func (in *invocation) changeLink(remove bool) (func(*mutation) error, error) {
 		if err != nil {
 			return err
 		}
+		req := old.Clone()
+		index := func(target string) int {
+			return slices.IndexFunc(req.Links, func(l repo.Link) bool {
+				return l.Type == typ && l.Target == target
+			})
+		}
 		target, version, err := m.repo.Resolve(in.args[2])
+		if errors.Is(err, repo.ErrUnknown) && len(m.missing) > 0 {
+			// The target may belong to a partner that is missing. Removing the
+			// link does not need it, making one does.
+			if remove {
+				i, e := m.linkTo(req, typ, in.args[2])
+				if e != nil {
+					return e
+				}
+				if i >= 0 {
+					req.Links = slices.Delete(req.Links, i, i+1)
+					return m.put(old, req)
+				}
+			}
+			return &failure{message: err.Error() + ", it may belong to a partner that is missing",
+				errors: m.missing}
+		}
 		if err != nil {
 			return err
 		}
-		req := old.Clone()
-		i := slices.IndexFunc(req.Links, func(l repo.Link) bool {
-			return l.Type == typ && l.Target == target.ID
-		})
+		i := index(target.ID)
 		if remove {
 			if i < 0 {
 				return failf("there is no %s link from %s to %s", typ,

@@ -168,7 +168,7 @@ func reportConflicts(res *result, p *plan, conflicts []merge.Conflict, command, 
 		list = append(list, map[string]any{"id": c.ID,
 			"mine":   conflictObject(p.mine.side.Repo, c.Mine),
 			"theirs": conflictObject(p.other.side.Repo, c.Theirs)})
-		short := p.mine.side.Repo.ShortID(c.ID)
+		short := res.short.id(p.mine.side.Repo, c.ID)
 		ids = append(ids, short)
 		res.printf("conflict: %s\n%s", short, differences(p, c))
 	}

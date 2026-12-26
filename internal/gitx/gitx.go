@@ -226,9 +226,9 @@ func (r Repo) Touching(ctx context.Context, base string, paths ...string) ([]str
 	return strings.Fields(string(out)), err
 }
 
-// Describe returns the abbreviated ID and the subject of a commit.
-func (r Repo) Describe(ctx context.Context, commit string) (string, error) {
-	return r.line(ctx, "show", "--no-patch", "--abbrev=4", "--format=%h %s", commit)
+// Subject returns the first line of the message of a commit.
+func (r Repo) Subject(ctx context.Context, commit string) (string, error) {
+	return r.line(ctx, "show", "--no-patch", "--format=%s", commit)
 }
 
 // CommitFrom commits HEAD with the paths as they are in source. It works on an
@@ -437,6 +437,16 @@ func (r Repo) Resolve(ctx context.Context, rev string) (string, error) {
 		return "", fmt.Errorf("unknown or ambiguous commit or branch %q", rev)
 	}
 	return id, nil
+}
+
+// Short returns the abbreviation Git finds unique for a commit, of at least four
+// characters. For a commit that is not there these are the first four.
+func (r Repo) Short(ctx context.Context, commit string) string {
+	short, err := r.line(ctx, "rev-parse", "--verify", "--quiet", "--short=4", commit+"^{commit}")
+	if err != nil {
+		return commit[:min(4, len(commit))]
+	}
+	return short
 }
 
 // Tree returns the files of a commit below the given paths. Anything that is not

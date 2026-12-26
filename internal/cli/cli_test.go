@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 		os.Exit(Run(context.Background(), Env{Dir: dir, Stdin: os.Stdin, Stdout: os.Stdout,
 			Stderr: os.Stderr, Getenv: os.Getenv}, os.Args[1:]))
 	}
+	// With -race, every process started by a test would else wait a second
+	// before it exits.
+	os.Setenv("GORACE", "atexit_sleep_ms=0")
 	for _, k := range []string{"GIT_EDITOR", "VISUAL", "EDITOR", "SHALL_AGENT"} {
 		os.Unsetenv(k)
 	}
@@ -304,7 +307,6 @@ func TestFailuresLeaveNoTrace(t *testing.T) {
 	s.fails("not an option", "list", "--status", "active")
 	s.stdin = "x"
 	s.fails("only be read once", "modify", a, "--rationale", "-", "-m", "-")
-	s.fails("not implemented", "list", "--filter", "true")
 	// Gone with shall sync, at least at the top level.
 	for _, name := range []string{"apply", "branch", "merge", "resolve", "fetch", "push", "update"} {
 		s.fails("unknown command", name)
@@ -454,7 +456,7 @@ func TestDeclarations(t *testing.T) {
 	s.fails("not declared", "list", "--labels", "adr,nope")
 	s.fails("not declared", "list", "--group", "nope")
 	s.ok("modify", a, "--group", "", "--labels", "", "-m", "m")
-	if out := s.ok("list", "--group", "gui"); out != "" {
+	if out := s.ok("list", "--group", "gui"); !strings.HasSuffix(out, "\n0 requirements\n") {
 		t.Errorf("list: %q", out)
 	}
 	// Old log entries do not keep a group or label alive.
@@ -469,7 +471,7 @@ func TestFieldDeclaredLater(t *testing.T) {
 	a, anchor := s.new("a")
 	s.ok("field", "add", "x-safety", "--type", "boolean", "--default", "false", "--content")
 	s.ok("field", "add", "x-rank", "--type", "integer", "--default", "-1")
-	got := s.json(ExitOK, "show", a, "--all").Requirement
+	got := s.json(ExitOK, "show", a, "--full").Requirement
 	if a+":"+got["version"].(string) != anchor || got["x-rank"] != -1.0 {
 		t.Errorf("declaring fields changed the requirement: %v", got)
 	}
@@ -520,10 +522,10 @@ func TestRetiredField(t *testing.T) {
 		"--default", "false")
 	s.fails("with the default", "field", "add", "x-team", "--type", "string", "--default", "none")
 	s.ok("field", "add", "x-team", "--type", "string", "--default", "")
-	if got := s.json(ExitOK, "show", a, "--all").Requirement["x-team"]; got != "net" {
+	if got := s.json(ExitOK, "show", a, "--full").Requirement["x-team"]; got != "net" {
 		t.Errorf("revived value %v", got)
 	}
-	if got := s.json(ExitOK, "show", b, "--all").Requirement["x-team"]; got != "" {
+	if got := s.json(ExitOK, "show", b, "--full").Requirement["x-team"]; got != "" {
 		t.Errorf("revived default %v", got)
 	}
 	s.ok("modify", b, "--x-team", "v", "-m", "m")
@@ -580,7 +582,16 @@ func TestPartnerIsNotIgnored(t *testing.T) {
 	if r := s.json(ExitOK, "show", a); len(r.Errors) != 1 || r.Errors[0].Code != "remote-missing" {
 		t.Errorf("show: %+v", r.Errors)
 	}
-	s.fails("remote-missing", "modify", a, "--status", "active", "-m", "m")
+	// Writing is possible, the missing partner is only reported.
+	r := s.json(ExitOK, "modify", a, "--status", "active", "-m", "m")
+	if r.Commit == nil || len(r.Errors) != 1 || r.Errors[0].Code != "remote-missing" {
+		t.Errorf("modify: %+v", r)
+	}
+	// A link that cannot be resolved because of it is refused.
+	const unknown = "0123abcd-0000-4000-8000-000000000000"
+	s.fails("missing", "link", a, "refines", unknown, "-m", "m")
+	s.stdin = "link " + a + " refines " + unknown + "\n"
+	s.fails("missing", "plumbing", "apply", "-m", "m")
 }
 
 func TestUnknownSpecVersion(t *testing.T) {

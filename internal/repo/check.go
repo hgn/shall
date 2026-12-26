@@ -95,7 +95,7 @@ func check(snap Snapshot, keys map[string]string, cache *Cache, partners Resolve
 // MissingPartner is the finding for a partner that has not been fetched.
 func MissingPartner(name, commit string) Finding {
 	return finding("remote-missing", fmt.Sprintf(
-		"partner %q has not been fetched at %.12s (shall sync fetches it)", name, commit))
+		"partner %q has not been fetched at %.4s (shall sync fetches it)", name, commit))
 }
 
 // NewFinding builds a finding for callers outside of this package.
@@ -183,7 +183,7 @@ func checkLog(req *Requirement) []Finding {
 	for i := range req.Log {
 		e := &req.Log[i]
 		if h, err := e.Hash(); err != nil || h != e.ID {
-			add(&hashes, "log-hash", "log entry %d (%.8s) does not match its ID", i+1, e.ID)
+			add(&hashes, "log-hash", "log entry %d (%.4s) does not match its ID", i+1, e.ID)
 		}
 		switch {
 		case i == 0 && len(e.Prev) != 0:
@@ -198,12 +198,12 @@ func checkLog(req *Requirement) []Finding {
 		for _, p := range e.Prev {
 			if !seen[p] {
 				add(&structure, "log-structure",
-					"log entry %d names %.8s, which does not stand before it", i+1, p)
+					"log entry %d names %.4s, which does not stand before it", i+1, p)
 			}
 			named[p] = true
 		}
 		if seen[e.ID] {
-			add(&structure, "log-structure", "log entry %d repeats the ID %.8s", i+1, e.ID)
+			add(&structure, "log-structure", "log entry %d repeats the ID %.4s", i+1, e.ID)
 		}
 		seen[e.ID] = true
 	}
@@ -218,12 +218,12 @@ func checkLog(req *Requirement) []Finding {
 	current := req.Version()
 	for _, v := range req.LogVersions() {
 		if _, ok := req.Versions[v]; !ok && v != current {
-			add(&out, "version-missing", "version %.8s is named in the log but has no content", v)
+			add(&out, "version-missing", "version %.4s is named in the log but has no content", v)
 		}
 	}
 	for _, v := range slices.Sorted(maps.Keys(req.Versions)) {
 		if !slices.Contains(req.LogVersions(), v) {
-			add(&out, "format", "unneeded file: the log does not name version %.8s", v)
+			add(&out, "format", "unneeded file: the log does not name version %.4s", v)
 		}
 	}
 	if len(structure) == 0 {
@@ -260,7 +260,7 @@ func checkFiles(req *Requirement) []Finding {
 	for _, h := range slices.Sorted(maps.Keys(needed)) {
 		if _, ok := req.Files[h]; !ok {
 			out = append(out, finding("attachment-missing", fmt.Sprintf(
-				"the file %.8s of attachment %q does not exist", h, needed[h]), req.ID))
+				"the file %.4s of attachment %q does not exist", h, needed[h]), req.ID))
 		}
 	}
 	for _, h := range slices.Sorted(maps.Keys(req.Files)) {
@@ -284,7 +284,7 @@ func (r *Repository) checkLinks(req *Requirement) []Finding {
 				"%s: the target %.8s does not exist", l.Type, l.Target), req.ID))
 		case !slices.Contains(target.LogVersions(), l.Version):
 			out = append(out, finding("link-target", fmt.Sprintf(
-				"%s: %.8s has no version %.8s", l.Type, l.Target, l.Version), req.ID))
+				"%s: %.8s has no version %.4s", l.Type, l.Target, l.Version), req.ID))
 		}
 		key := l.Type + " " + l.Target
 		if seen[key] {

@@ -29,6 +29,9 @@ var Files = []string{ConfigFile, IndexFile, AttributesFile, RequirementsDir}
 // DateFormat is the form of a log date inside the hash.
 const DateFormat = "2006-01-02T15:04:05Z"
 
+// TextDate is the layout of a date in text output. All times are in UTC.
+const TextDate = "2006-01-02 15:04Z"
+
 // Statuses lists the legal status values.
 var Statuses = []string{"draft", "active", "rejected", "retired"}
 

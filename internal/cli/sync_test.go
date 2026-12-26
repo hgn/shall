@@ -89,7 +89,7 @@ func (s *sandbox) sync(wantCode int, args ...string) syncReply {
 
 func (s *sandbox) field(id, name string) any {
 	s.t.Helper()
-	req := s.json(ExitOK, "show", id, "--all").Requirement
+	req := s.json(ExitOK, "show", id, "--full").Requirement
 	if v, ok := req[name]; ok {
 		return v
 	}

@@ -57,7 +57,7 @@ func (r *Repository) checkIndex(snap Snapshot) []Finding {
 		case snap[RequirementPath(id)] == nil:
 			add(id, "%s lists %.8s, which does not exist", IndexFile, id)
 		case head != "" && head != entry:
-			add(id, "%s names %.8s as the head of the log, it is %.8s", IndexFile, entry, head)
+			add(id, "%s names %.4s as the head of the log, it is %.4s", IndexFile, entry, head)
 		}
 	}
 	if lines[len(lines)-1] != "" {

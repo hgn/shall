@@ -156,10 +156,11 @@ func TestSchemas(t *testing.T) {
 		"-m", "m")
 	for _, id := range []string{first, second} {
 		j(ExitOK, "show", id)
-		j(ExitOK, "show", id, "--all", "--log", "--versions")
+		j(ExitOK, "show", id, "--full", "--log", "--versions")
 	}
 	j(ExitOK, "show", first, "--attachment", "c")
-	j(ExitOK, "list", "--all")
+	j(ExitOK, "list", "--all", "--full")
+	j(ExitOK, "list", "--filter", `req.status == "draft"`)
 	j(ExitOK, "diff", old, first)
 	j(ExitFindings, "outdated", old, "ffff:ffff")
 	j(ExitOK, "detach", first, "c", "-m", "m")

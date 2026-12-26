@@ -70,8 +70,9 @@ type list struct {
 	apply        func(*repo.Requirement, []string) // lines that are kept
 }
 
-func attachmentLine(a repo.Attachment) string {
-	return fmt.Sprintf("%s %s %.12s %s", a.Name, a.Type, a.Hash, quoted(a.Description))
+func attachmentLine(a repo.Attachment, hashLength int) string {
+	return fmt.Sprintf("%s %s %s %s", a.Name, a.Type, repo.Cut(a.Hash, hashLength),
+		quoted(a.Description))
 }
 
 // lists returns links and attachments in their line form.
@@ -82,16 +83,27 @@ func lists(mine, theirs *repo.Requirement) []list {
 		}
 		return out
 	}
+	// The hashes of all lines are equally long, and unique, since the lines are
+	// compared with each other.
+	var hashes []string
+	for _, a := range slices.Concat(repo.ContentAttachments(mine.Content),
+		repo.ContentAttachments(theirs.Content), mine.Attachments, theirs.Attachments) {
+		hashes = append(hashes, a.Hash)
+	}
+	length := repo.ShortHash
+	for _, h := range hashes {
+		length = max(length, repo.UniqueLength(h, hashes, repo.ShortHash))
+	}
 	attachments := func(all []repo.Attachment) (out []string) {
 		for _, a := range all {
-			out = append(out, attachmentLine(a))
+			out = append(out, attachmentLine(a, length))
 		}
 		return out
 	}
 	kept := func(lines []string, of ...[]repo.Attachment) []repo.Attachment {
 		var out []repo.Attachment
 		for _, a := range slices.Concat(of...) {
-			if slices.Contains(lines, attachmentLine(a)) && !slices.Contains(out, a) {
+			if slices.Contains(lines, attachmentLine(a, length)) && !slices.Contains(out, a) {
 				out = append(out, a)
 			}
 		}

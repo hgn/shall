@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"runtime/debug"
 	"slices"
@@ -90,11 +91,22 @@ func listed(items []string) string {
 	return strings.Join(items, ", ")
 }
 
-func describeLost(l history.Lost) string {
-	short := make([]string, len(l.Entries))
-	for i, e := range l.Entries {
-		short[i] = fmt.Sprintf("%.8s", e)
+// abbreviated shortens hashes to one length that keeps them apart from all
+// others.
+func abbreviated(hashes, among []string) []string {
+	length := repo.ShortHash
+	for _, h := range hashes {
+		length = max(length, repo.UniqueLength(h, among, repo.ShortHash))
 	}
+	out := make([]string, len(hashes))
+	for i, h := range hashes {
+		out[i] = repo.Cut(h, length)
+	}
+	return out
+}
+
+func describeLost(l history.Lost) string {
+	short := abbreviated(l.Entries, l.Entries)
 	if l.Missing {
 		return fmt.Sprintf("requirement %.8s is missing with %s (%s)", l.ID,
 			plural(len(short), "log entry", "log entries"), listed(short))
@@ -116,7 +128,8 @@ func historyFindings(h *history.History) (errs, notices []repo.Finding) {
 		}
 		if !head.Valid {
 			errs = append(errs, newFinding("history",
-				fmt.Sprintf("the current commit %.8s has errors", head.ID)))
+				fmt.Sprintf("the current commit %s has errors",
+					abbreviated([]string{head.ID}, slices.Collect(maps.Keys(h.Commits)))[0])))
 		}
 	} else {
 		var commits, ids []string
@@ -124,7 +137,7 @@ func historyFindings(h *history.History) (errs, notices []repo.Finding) {
 			if c.Sound || c.Ignored {
 				continue
 			}
-			commits = append(commits, fmt.Sprintf("%.8s", c.ID))
+			commits = append(commits, c.ID)
 			for _, l := range c.Lost {
 				if !slices.Contains(ids, l.ID) {
 					ids = append(ids, l.ID)
@@ -132,6 +145,7 @@ func historyFindings(h *history.History) (errs, notices []repo.Finding) {
 			}
 		}
 		if len(commits) > 0 {
+			commits = abbreviated(commits, slices.Collect(maps.Keys(h.Commits)))
 			verb := "are"
 			if len(commits) == 1 {
 				verb = "is"
