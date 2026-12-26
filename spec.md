@@ -578,6 +578,7 @@ command fails if the history is cut off, or if the result would still not be sou
 | `shall outdated [--against <snapshot, commit or branch>] <anchor>...` | Anchors that are no longer current |
 | `shall group`, `shall label`, `shall field` | The declarations |
 | `shall remote` | Partners, and whether a newer commit has been fetched |
+| `shall prime` | An introduction for AI agents, see below |
 
 - For an anchor with an old version, `show` returns the old content and says that it is not current.
   Everything outside `content` is always the current state.
@@ -651,6 +652,24 @@ A requirement can be both `changed` and `affected`. An argument is taken as a co
 or directory name first, then as an anchor, then as a shortened snapshot ID. For `outdated
 --against`, a snapshot comes before a branch of the same name. Partners are included when looking
 for the cause of `affected`, but their own differences are not listed.
+
+**Introduction for agents.** `shall prime` prints everything an agent has to know to work with the
+repository, as plain text that is put into its context. It always describes the installed version.
+The wording is up to the implementation, but the text MUST contain
+
+- the rules: no direct access to the files, no use of Git, `--json` for all other commands
+  except when writing attachments to files, no
+  invented IDs, a reason with every change, `SHALL_AGENT`,
+- the commands to start with, to find, to change and to exchange requirements,
+- the meaning of every status, every type of link, the fields, versions, anchors and snapshots,
+- what to do about attachments, affected requirements and conflicts,
+- the advice to run `shall prime` again if the text is no longer in the context, and
+- the groups, labels and custom fields of the repository, and the number of requirements by status
+  and of snapshots.
+
+The part that does not depend on the repository SHOULD NOT exceed 5000 characters. Outside of a
+Shall repository, `shall prime` prints only this part and says so. Like `--help`, it has no JSON
+form.
 
 ### 8.4 Outdated anchors
 
@@ -822,8 +841,8 @@ All times are in UTC, in every output and regardless of the settings of the comp
 With `--json`, every command writes exactly one JSON object to standard output. The directory
 `schema/` of this standard contains a JSON Schema (draft 2020-12) for the output of each command.
 The output of a command that failed follows `error.json` instead. If a schema and this text differ,
-the text is right. `--help` always prints text. IDs, versions and commits are always complete. The
-object contains the keys for the command and, if there are any, `notices`:
+the text is right. `--help` and `shall prime` always print text. IDs, versions and commits are
+always complete. The object contains the keys for the command and, if there are any, `notices`:
 
 | Command | Keys |
 |---|---|

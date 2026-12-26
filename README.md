@@ -393,6 +393,7 @@ building blocks behind that are available as `shall plumbing` for programs and s
 | | `shall diff <anchor> <anchor>`, `shall diff <snapshot>` | Compare two versions, or everything with a snapshot |
 | | `shall check` | Check the repository |
 | | `shall outdated <anchor>...` | Show which of the given anchors are no longer current |
+| | `shall prime` | Explain Shall and the repository to an AI agent |
 | Write | `shall init` | Create a repository |
 | | `shall new --text <text>` | Create a requirement as `draft` |
 | | `shall modify <id> --<field> <value>...` | Change one or more fields, including the content |
@@ -406,6 +407,28 @@ building blocks behind that are available as `shall plumbing` for programs and s
 | Exchange | `shall clone <url>` | Copy a repository |
 | | `shall sync` | Exchange changes with the others |
 | Partners | `shall remote` | List, connect, update and disconnect partner repositories |
+
+### Preparing an agent
+
+`shall prime` prints an introduction for AI agents: the rules, the most important commands, the
+meaning of every status and link, and the groups, labels and fields of the repository. It comes from
+the tool itself, so it always matches the installed version.
+
+An agent loses this text when its context is compacted. In Claude Code, a hook runs the command at
+the start of a session and after every compaction:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "command": "shall prime" } ] }
+    ]
+  }
+}
+```
+
+For other agents, a line in `AGENTS.md` does it: "Run `shall prime` before you work with
+requirements, and again after your context was compacted."
 
 ### An example
 
