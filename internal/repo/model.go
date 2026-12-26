@@ -64,6 +64,11 @@ type Config struct {
 	Labels      []string
 	Fields      map[string]Field
 	Remotes     []Remote
+
+	// unread is set if shall.toml cannot be read, unreadFields names the fields
+	// whose declaration cannot. What depends on them is not checked.
+	unread       bool
+	unreadFields []string
 }
 
 // HasGroup reports whether the group path is declared.

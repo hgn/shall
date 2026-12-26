@@ -65,6 +65,11 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 			if !slices.Contains(r.Config.Labels, label) {
 				return nil, failf("label %q is not declared", label)
 			}
+			// See 8bf1132e-7b5b-4c67-a6bf-811bac17c7f6:
+			// 25e5dad0276a98b03901e74954d41fa7827d88b14918aabf5388ccc70d8b436f.
+			if slices.Contains(labels, label) {
+				return nil, failf("label %q is given twice", label)
+			}
 			labels = append(labels, label)
 		}
 	}

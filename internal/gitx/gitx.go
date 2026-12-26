@@ -170,9 +170,17 @@ func (r Repo) CheckPending(ctx context.Context) error {
 	return nil
 }
 
+// Change is one file with uncommitted changes.
+type Change struct {
+	State string // as git status writes it, or a description
+	Path  string
+}
+
+func (c Change) String() string { return c.State + " " + c.Path }
+
 // Changes lists the uncommitted changes below the paths, including new files,
 // ignored ones too.
-func (r Repo) Changes(ctx context.Context, paths ...string) ([]string, error) {
+func (r Repo) Changes(ctx context.Context, paths ...string) ([]Change, error) {
 	list := func(args ...string) ([]string, error) {
 		out, err := r.run(ctx, "", append(append(args, "--"), paths...)...)
 		if err != nil {
@@ -186,16 +194,20 @@ func (r Repo) Changes(ctx context.Context, paths ...string) ([]string, error) {
 		}
 		return lines, nil
 	}
-	changes, err := list("status", "--porcelain", "-z", "--untracked-files=no", "--no-renames")
+	status, err := list("status", "--porcelain", "-z", "--untracked-files=no", "--no-renames")
 	if err != nil {
 		return nil, err
+	}
+	var changes []Change
+	for _, l := range status {
+		changes = append(changes, Change{l[:2], l[3:]})
 	}
 	untracked, err := list("ls-files", "-z", "--others")
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range untracked {
-		changes = append(changes, "?? "+p)
+		changes = append(changes, Change{"??", p})
 	}
 	// Git does not report changes to files marked assume-unchanged (lowercase
 	// tag) or skip-worktree (S), but restoring would overwrite them.
@@ -205,7 +217,7 @@ func (r Repo) Changes(ctx context.Context, paths ...string) ([]string, error) {
 	}
 	for _, l := range tagged {
 		if tag := l[:1]; tag == "S" || tag != strings.ToUpper(tag) {
-			changes = append(changes, "hidden from git status: "+l[2:])
+			changes = append(changes, Change{"hidden from git status:", l[2:]})
 		}
 	}
 	return changes, nil

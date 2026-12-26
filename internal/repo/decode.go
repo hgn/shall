@@ -31,10 +31,23 @@ type table struct {
 	where string
 	used  map[string]bool
 	errs  *[]string
+	// bad holds the keys that are reported as missing or of a wrong kind.
+	// Nothing else is said about them, see 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+	// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
+	bad map[string]bool
+}
+
+// sound reports whether nothing has been said against the value of key.
+func (t *table) sound(key string) bool { return !t.bad[key] }
+
+func (t *table) reject(key, format string, args ...any) {
+	t.bad[key] = true
+	t.fail(format, args...)
 }
 
 func newTable(m map[string]any, where string, errs *[]string) *table {
-	return &table{m: m, where: where, used: map[string]bool{}, errs: errs}
+	return &table{m: m, where: where, used: map[string]bool{}, errs: errs,
+		bad: map[string]bool{}}
 }
 
 func (t *table) fail(format string, args ...any) {
@@ -45,7 +58,7 @@ func (t *table) get(key string, required bool) (any, bool) {
 	t.used[key] = true
 	v, ok := t.m[key]
 	if !ok && required {
-		t.fail("missing key %q", key)
+		t.reject(key, "missing key %q", key)
 	}
 	return v, ok
 }
@@ -54,9 +67,9 @@ func (t *table) checkString(key string, v any) string {
 	s, ok := v.(string)
 	switch {
 	case !ok:
-		t.fail("%q must be a string", key)
+		t.reject(key, "%q must be a string", key)
 	case !isNormalized(s):
-		t.fail("%q is not normalized", key)
+		t.reject(key, "%q is not normalized", key)
 	}
 	return s
 }
@@ -73,7 +86,7 @@ func (t *table) boolean(key string) bool {
 	v, ok := t.get(key, true)
 	b, isBool := v.(bool)
 	if ok && !isBool {
-		t.fail("%q must be a boolean", key)
+		t.reject(key, "%q must be a boolean", key)
 	}
 	return b
 }
@@ -85,7 +98,7 @@ func (t *table) list(key string, required bool) []any {
 	}
 	l, isList := v.([]any)
 	if !isList {
-		t.fail("%q must be a list", key)
+		t.reject(key, "%q must be a list", key)
 	}
 	return l
 }
@@ -105,7 +118,7 @@ func (t *table) sub(key string, required bool) (map[string]any, bool) {
 	}
 	m, isTable := v.(map[string]any)
 	if !isTable {
-		t.fail("%q must be a table", key)
+		t.reject(key, "%q must be a table", key)
 	}
 	return m, isTable
 }
@@ -115,7 +128,7 @@ func (t *table) tables(key string, required bool) []map[string]any {
 	for _, v := range t.list(key, required) {
 		m, ok := v.(map[string]any)
 		if !ok {
-			t.fail("%q must be a list of tables", key)
+			t.reject(key, "%q must be a list of tables", key)
 			continue
 		}
 		out = append(out, m)
@@ -164,6 +177,7 @@ func decodeConfig(data []byte, errs *[]string) (Config, error) {
 		Remotes: []Remote{}}
 	m, ok := parseTOML(data, ConfigFile, errs)
 	if !ok {
+		c.unread = true
 		return c, nil
 	}
 	t := newTable(m, ConfigFile, errs)
@@ -206,6 +220,7 @@ func decodeConfig(data []byte, errs *[]string) (Config, error) {
 			def, ok := fields[name].(map[string]any)
 			if !ok || !ValidFieldName(name) {
 				t.fail("invalid field declaration %q", name)
+				c.unreadFields = append(c.unreadFields, name)
 				continue
 			}
 			ft := newTable(def, ConfigFile+": field "+name, errs)
@@ -213,14 +228,14 @@ func decodeConfig(data []byte, errs *[]string) (Config, error) {
 			if _, ok := def["retired"]; ok {
 				f.Retired = ft.boolean("retired")
 			}
+			if ft.sound("type") && !knownType(f.Type) {
+				ft.fail("unknown type %q", f.Type)
+			}
 			if v, ok := ft.get("default", true); ok {
 				f.Default = ft.value("default", v)
-				if TypeOf(f.Default) != f.Type {
+				if ft.sound("default") && knownType(f.Type) && TypeOf(f.Default) != f.Type {
 					ft.fail("default is not of type %q", f.Type)
 				}
-			}
-			if f.Type != "string" && f.Type != "integer" && f.Type != "boolean" {
-				ft.fail("unknown type %q", f.Type)
 			}
 			ft.done()
 			c.Fields[name] = f
@@ -255,6 +270,8 @@ func (t *table) date(key string) time.Time {
 	return d.UTC()
 }
 
+func knownType(t string) bool { return t == "string" || t == "integer" || t == "boolean" }
+
 // TypeOf returns the declared type name that matches v.
 func TypeOf(v any) string {
 	switch v.(type) {
@@ -273,7 +290,7 @@ func decodeContent(m map[string]any, where string, errs *[]string) map[string]an
 	out := map[string]any{}
 	text := t.str("text", true)
 	out["text"] = text
-	if _, ok := m["text"]; ok && text == "" {
+	if t.sound("text") && text == "" {
 		t.fail("%q must not be empty", "text")
 	}
 	_, hasFormal := m["formal"]
@@ -287,14 +304,14 @@ func decodeContent(m map[string]any, where string, errs *[]string) map[string]an
 			continue
 		}
 		s := t.str(k, false)
-		if s == "" {
+		if t.sound(k) && s == "" {
 			t.fail("%q must not be empty", k)
 		}
 		out[k] = s
 	}
 	if _, ok := m[attachmentKey]; ok {
 		list := t.attachments(attachmentKey)
-		if len(list) == 0 {
+		if t.sound(attachmentKey) && len(list) == 0 {
 			t.fail("%q must not be empty", attachmentKey)
 		}
 		out[attachmentKey] = AttachmentList(list)
@@ -338,18 +355,18 @@ func decodeEntry(m map[string]any, where string, errs *[]string) Entry {
 		Author:  t.str("author", true),
 		Message: t.str("message", true),
 	}
-	if !hashPattern.MatchString(e.Version) {
+	if t.sound("version") && !hashPattern.MatchString(e.Version) {
 		t.fail("version is not a hash")
 	}
-	if !authorPattern.MatchString(e.Author) {
+	if t.sound("author") && !authorPattern.MatchString(e.Author) {
 		t.fail("author is not of the form %q", "Name <email>")
 	}
-	if _, ok := m["message"]; ok && e.Message == "" {
+	if t.sound("message") && e.Message == "" {
 		t.fail("message must not be empty")
 	}
 	e.Date = t.date("date")
 	if _, ok := m["agent"]; ok {
-		if e.Agent = t.str("agent", true); e.Agent == "" {
+		if e.Agent = t.str("agent", true); t.sound("agent") && e.Agent == "" {
 			t.fail("agent must not be empty")
 		}
 	}
@@ -361,11 +378,11 @@ func decodeEntry(m map[string]any, where string, errs *[]string) Entry {
 			continue
 		}
 		l := t.strings(key, true)
-		if len(l) == 0 || !slices.IsSorted(l) {
+		if t.sound(key) && (len(l) == 0 || !slices.IsSorted(l)) {
 			t.fail("%q must be sorted and not empty", key)
 		}
 		for _, s := range l {
-			if _, ok := ParseLink(s); !ok {
+			if _, ok := ParseLink(s); !ok && t.sound(key) {
 				t.fail("%q has an invalid link %q", key, s)
 			}
 		}
@@ -408,14 +425,14 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 		Versions:  map[string]map[string]any{},
 		Files:     map[string][]byte{},
 	}
-	if r.ID != id {
+	if t.sound("id") && r.ID != id {
 		t.fail("id %q does not match the directory name", r.ID)
-		r.ID = id
 	}
-	if !slices.Contains(Statuses, r.Status) {
+	r.ID = id
+	if t.sound("status") && !slices.Contains(Statuses, r.Status) {
 		t.fail("unknown status %q", r.Status)
 	}
-	if !slices.IsSorted(r.Labels) || len(slices.Compact(slices.Clone(r.Labels))) != len(r.Labels) {
+	if t.sound("labels") && !slices.IsSorted(r.Labels) || t.sound("labels") && len(slices.Compact(slices.Clone(r.Labels))) != len(r.Labels) {
 		t.fail("labels must be sorted and free of duplicates")
 	}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
@@ -426,6 +443,13 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 	}
 	if c, ok := t.sub("content", true); ok {
 		r.Content = decodeContent(c, where+": content", errs)
+	}
+	// Empty lists are left out, see db15bba6-fb00-4691-89f7-c7be9137a32a:
+	// 6b1c08de121c0dfd3b88e08008f727ca191f933302c2c35d2631448c1088fd58.
+	for _, k := range []string{attachmentKey, "link"} {
+		if l, ok := m[k].([]any); ok && len(l) == 0 {
+			t.fail("an empty %q is left out", k)
+		}
 	}
 	if _, ok := m[attachmentKey]; ok {
 		r.Attachments = t.attachments(attachmentKey)
@@ -440,6 +464,9 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 		lt := newTable(lm, where+": link", errs)
 		typ, target := lt.str("type", true), lt.str("target", true)
 		lt.done()
+		if !lt.sound("type") || !lt.sound("target") {
+			continue
+		}
 		if !slices.Contains(LinkTypes, typ) || !uuidPattern.MatchString(target) {
 			lt.fail("invalid link type %q or target %q", typ, target)
 			continue
@@ -494,6 +521,16 @@ type directory struct {
 	local  []Finding    // from checking the requirement by itself
 }
 
+// damage is what the files with a wrong hash say about themselves, so that what
+// follows from them is not reported.
+type damage struct {
+	// versions and attachments hold the names that a damaged file has and the
+	// hashes its content has, which tells apart a renamed file.
+	versions    map[string]bool
+	attachments map[string]bool
+	stray       map[string]bool // damaged attachment files
+}
+
 // Cache remembers requirement directories from one snapshot to the next. The
 // caller names each with a key that changes whenever a file in the directory
 // does. Only the last two generations are kept: logs grow with the history, so
@@ -525,8 +562,8 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 		parts := strings.Split(p, "/")
 		switch {
 		case snap[p] == nil:
-			if p == LogPath(id) {
-				continue
+			if p == LogPath(id) || p == RequirementPath(id) {
+				continue // reported as missing below
 			}
 		case len(parts) == 3 && parts[2] == requirementFile:
 			var errs []string
@@ -546,9 +583,7 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 		report("format", []string{p + ": unknown file"})
 	}
 
-	others := slices.Concat(versions, attachments)
 	if data := snap[LogPath(id)]; data != nil {
-		others = append(others, LogPath(id))
 		var errs []string
 		log := decodeLog(id, data, &errs)
 		report("format", errs)
@@ -558,11 +593,10 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 	} else if snap[RequirementPath(id)] != nil {
 		report("format", []string{LogPath(id) + ": missing or not a regular file"})
 	}
-	if snap[RequirementPath(id)] == nil {
-		for _, p := range others {
-			report("format", []string{p + ": " + requirementFile + " is missing"})
-		}
+	if snap[RequirementPath(id)] == nil && len(paths) > 0 {
+		report("format", []string{RequirementPath(id) + ": missing or not a regular file"})
 	}
+	bad := damage{map[string]bool{}, map[string]bool{}, map[string]bool{}}
 	for _, p := range versions {
 		var errs []string
 		if m, ok := parseTOML(snap[p], p, &errs); ok {
@@ -572,8 +606,9 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 			if ok {
 				content := decodeContent(c, p+": content", &errs)
 				name := strings.TrimSuffix(path.Base(p), ".toml")
-				if h, err := canon.Hash(content); err != nil || h != name {
+				if h, err := canon.Hash(content); len(errs) == 0 && (err != nil || h != name) {
 					report("version-hash", []string{p + ": content does not match the file name"})
+					bad.versions[name], bad.versions[h] = true, true
 				} else if d.req != nil {
 					d.req.Versions[name] = content
 				}
@@ -582,8 +617,9 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 		report("format", errs)
 	}
 	for _, p := range attachments {
-		if FileHash(snap[p]) != path.Base(p) {
+		if h := FileHash(snap[p]); h != path.Base(p) {
 			report("attachment-hash", []string{p + ": content does not match the file name"})
+			bad.attachments[h], bad.stray[path.Base(p)] = true, true
 		}
 		if d.req != nil {
 			d.req.Files[path.Base(p)] = snap[p]
@@ -592,7 +628,7 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 	// Checking half parsed files would only produce follow-up noise.
 	broken := slices.ContainsFunc(d.decode, func(f Finding) bool { return f.Code == "format" })
 	if d.req != nil && !broken {
-		d.local = append(checkLog(d.req), checkFiles(d.req)...)
+		d.local = checkRequirement(d.req, bad)
 	}
 	return d
 }
@@ -609,7 +645,7 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 	if data == nil {
 		errs = append(errs, ConfigFile+": missing or not a regular file")
 		repo.Config = Config{Groups: [][]string{}, Labels: []string{},
-			Fields: map[string]Field{}, Remotes: []Remote{}}
+			Fields: map[string]Field{}, Remotes: []Remote{}, unread: true}
 	} else {
 		var err error
 		if repo.Config, err = decodeConfig(data, &errs); err != nil {

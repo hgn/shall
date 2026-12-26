@@ -247,7 +247,7 @@ func checkClean(ctx context.Context, git gitx.Repo, paths ...string) error {
 		return err
 	}
 	if len(changes) > 0 {
-		return failf("there are uncommitted changes:\n  %s", strings.Join(changes, "\n  "))
+		return failf("there are uncommitted changes:\n  %s", changeList(changes))
 	}
 	return nil
 }
@@ -742,6 +742,20 @@ func (in *invocation) declarationWith(ctx context.Context, key string,
 	return res, nil
 }
 
+func changeList(changes []gitx.Change) string {
+	lines := make([]string, len(changes))
+	for i, c := range changes {
+		lines[i] = c.String()
+	}
+	return strings.Join(lines, "\n  ")
+}
+
+// See 3d793ffc-e769-4d7d-bc18-4d35794890b9:
+// e521a672e96228a89f01221986da2493fb772501312beb342e21b83c391de0ea.
+func notDeclared(kind, name string) error {
+	return failf("%s %q is not declared", kind, name)
+}
+
 // addOrRemove validates "add <name>" and "remove <name>".
 func (in *invocation) addOrRemove() (remove bool, err error) {
 	form := in.name + " add|remove <" + in.name + ">"
@@ -779,7 +793,7 @@ func runGroup(ctx context.Context, in *invocation) (*result, error) {
 		i := slices.IndexFunc(c.Groups, func(g []string) bool { return slices.Equal(g, path) })
 		if remove {
 			if i < 0 {
-				return false, nil
+				return false, notDeclared("group", in.args[1])
 			}
 			c.Groups = slices.Delete(c.Groups, i, i+1)
 			return true, nil
@@ -816,7 +830,10 @@ func runLabel(ctx context.Context, in *invocation) (*result, error) {
 	}
 	return in.declaration(ctx, "label", view, func(c *repo.Config) (bool, error) {
 		i := slices.Index(c.Labels, name)
-		if remove == (i < 0) {
+		switch {
+		case remove && i < 0:
+			return false, notDeclared("label", name)
+		case !remove && i >= 0:
 			return false, nil
 		}
 		if remove {
@@ -879,7 +896,9 @@ func runField(ctx context.Context, in *invocation) (*result, error) {
 	}, func(c *repo.Config) (bool, error) {
 		old, exists := c.Fields[name]
 		switch {
-		case remove && (!exists || old.Retired):
+		case remove && !exists:
+			return false, notDeclared("field", name)
+		case remove && old.Retired:
 			return false, nil
 		case remove && !used:
 			delete(c.Fields, name)

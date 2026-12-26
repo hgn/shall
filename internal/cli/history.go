@@ -133,7 +133,8 @@ func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 		for _, l := range head.Lost {
 			errs = append(errs, newFinding("history", describeLost(h, l), l.ID))
 		}
-		if !head.Valid {
+		// With something missing, errors of the files are what comes with it.
+		if !head.Valid && len(head.Lost) == 0 {
 			errs = append(errs, newFinding("history",
 				fmt.Sprintf("the current commit %s has errors", markCommit(ctx, git, head.ID))))
 		}

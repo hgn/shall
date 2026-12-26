@@ -265,13 +265,15 @@ func TestHistoryUnreadableRequirement(t *testing.T) {
 	a, _ := s.new("a")
 	s.write(repo.RequirementPath(a), "junk")
 	s.git("commit", "-qam", "junk")
+	// The log is not missing, it only cannot be read, see
+	// 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+	// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
 	_, _, r := s.history(ExitFindings)
 	for _, f := range r.Errors {
-		if f.Code == "history" && strings.Contains(f.Message, "lacks") {
-			return
+		if strings.Contains(f.Message, "lacks") || strings.Contains(f.Message, "missing with") {
+			t.Errorf("an unreadable requirement is not a missing one: %+v", r.Errors)
 		}
 	}
-	t.Errorf("an unreadable requirement is not a missing one: %+v", r.Errors)
 }
 
 // However long the history is, it is read through one process.

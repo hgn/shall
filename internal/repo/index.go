@@ -27,10 +27,11 @@ func (r *Repository) Heads() map[string]string {
 	return heads
 }
 
-// checkIndex compares shall.index with the requirements. A requirement whose
-// files cannot be read still exists, so the snapshot decides that.
-func (r *Repository) checkIndex(snap Tree) []Finding {
+// checkIndex compares shall.index with the requirements. A requirement whose files cannot be read still exists, so the
+// snapshot decides that. A fault of the form of the file is reported once.
+func (r *Repository) checkIndex(snap Tree, directories map[string]*directory) []Finding {
 	var out []Finding
+	named := map[string]bool{}
 	add := func(id, format string, args ...any) {
 		out = append(out, finding("index", fmt.Sprintf(format, args...), id))
 	}
@@ -39,24 +40,32 @@ func (r *Repository) checkIndex(snap Tree) []Finding {
 		add("", "%s is missing or not a regular file", IndexFile)
 		return out
 	}
-	listed := map[string]bool{}
 	heads := r.Heads()
 	last := ""
+	malformed, unsorted := false, false
 	lines := strings.SplitAfter(string(data), "\n")
 	for i, line := range lines[:len(lines)-1] {
 		id, entry, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
 		if !ok || !uuidPattern.MatchString(id) || !hashPattern.MatchString(entry) {
-			add("", "%s: line %d is not \"<uuid> <entry id>\"", IndexFile, i+1)
+			if !malformed {
+				add("", "%s: line %d is not \"<uuid> <entry id>\"", IndexFile, i+1)
+			}
+			malformed = true
 			continue
 		}
-		if id <= last {
+		if id <= last && !unsorted {
+			unsorted = true
 			add(id, "%s: line %d is out of order or repeats a requirement", IndexFile, i+1)
 		}
-		last, listed[id] = id, true
+		last, named[id] = id, true
+		d := directories[id]
 		switch head := heads[id]; {
 		case snap[RequirementPath(id)] == nil:
-			add(id, "%s lists %s, which does not exist", IndexFile, r.ShortID(id))
-		case head != "" && head != entry:
+			// With the directory there, the missing file is reported.
+			if d == nil {
+				add(id, "%s lists %s, which does not exist", IndexFile, r.ShortID(id))
+			}
+		case head != "" && head != entry && !broken(d) && !logDamaged(d.local):
 			var entries []string
 			if req := r.Requirements[id]; req != nil {
 				entries = req.entryIDs()
@@ -65,11 +74,13 @@ func (r *Repository) checkIndex(snap Tree) []Finding {
 				MarkHash(entry, entries), MarkHash(head, entries))
 		}
 	}
-	if lines[len(lines)-1] != "" {
+	if lines[len(lines)-1] != "" && !malformed {
 		add("", "%s: the last line does not end with LF", IndexFile)
+		malformed = true
 	}
+	// A line that cannot be read may well be the one that seems to be missing.
 	for _, id := range r.IDs() {
-		if !listed[id] {
+		if !named[id] && !malformed {
 			add(id, "%s lacks %s", IndexFile, r.ShortID(id))
 		}
 	}

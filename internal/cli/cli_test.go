@@ -408,8 +408,6 @@ func TestNothingToChange(t *testing.T) {
 		{"modify", a, "--text", " a ", "--status", "draft", "--formal", "", "-m", "m"},
 		{"link", a, "refines", b, "-m", "m"},
 		{"label", "add", "hlr"},
-		{"label", "remove", "llr"},
-		{"field", "remove", "x-none"},
 		{"init"},
 		{"recover"},
 	} {
@@ -569,6 +567,7 @@ func TestTamperedLog(t *testing.T) {
 
 	// A hand edit of a field must not be legalized by the next modify.
 	s.git("revert", "--no-edit", "HEAD")
+	path = repo.RequirementPath(a)
 	s.write(path, strings.Replace(s.read(path), `status = "draft"`, `status = "active"`, 1))
 	s.git("commit", "-qam", "bypass")
 	s.fails("log-replay", "modify", a, "--status", "retired", "-m", "m")

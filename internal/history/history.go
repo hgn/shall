@@ -41,6 +41,8 @@ type state struct {
 	config bool // there is a shall.toml
 	valid  bool // no errors, partners aside
 	keys   map[string]string
+	// unread names the requirements whose files are there but cannot be read.
+	unread map[string]bool
 }
 
 // Commit is the verdict on one commit.
@@ -224,6 +226,12 @@ func (w *walker) lost(sound []*Commit, s *state) []Lost {
 			if present && now == key {
 				continue
 			}
+			// The entries of files that cannot be read are not missing, the
+			// state has its own errors for them. See 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+			// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
+			if s.unread[id] {
+				continue
+			}
 			have := map[uint32]bool{}
 			for _, e := range w.entries[now] {
 				have[e] = true
@@ -365,7 +373,7 @@ func (w *walker) state(tree string) (*state, error) {
 
 	w.oldBlobs, w.blobs = w.blobs, map[string][]byte{}
 	w.oldTrees, w.trees = w.trees, map[string][]entry{}
-	s := &state{keys: map[string]string{}}
+	s := &state{keys: map[string]string{}, unread: map[string]bool{}}
 	snap := repo.Tree{}
 	keys := map[string]string{}
 	for _, e := range files {
@@ -415,6 +423,15 @@ func (w *walker) state(tree string) (*state, error) {
 					ids[i] = e.ID
 				}
 				w.entries[key] = w.number(ids)
+			}
+		}
+		for id := range s.keys {
+			if id == snapshotsKey || snap[repo.RequirementPath(id)] == nil {
+				continue
+			}
+			req := r.Requirements[id]
+			if req == nil || len(req.Log) == 0 && len(snap[repo.LogPath(id)]) > 0 {
+				s.unread[id] = true
 			}
 		}
 		if key := s.keys[snapshotsKey]; key != "" {

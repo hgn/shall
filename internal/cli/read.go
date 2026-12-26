@@ -564,7 +564,13 @@ func judge(r *repo.Repository, anchor string) (*outdatedView, string, error) {
 	}
 	_, version, err := r.Resolve(anchor)
 	if err != nil {
-		return unknown(err)
+		view, text, err := unknown(err)
+		if err == nil {
+			// The requirement exists, see 3aef482e-c619-402a-9b36-2bdc5b0af05d:
+			// aeced08ea90ad76e141e6512677c672085e137fe380e2b5dd4152542ac993762.
+			view.Current, view.Status = req.Anchor(), req.Status
+		}
+		return view, text, err
 	}
 	v := &outdatedView{Anchor: req.ID + ":" + version, Results: []string{}}
 	if version != req.Version() {

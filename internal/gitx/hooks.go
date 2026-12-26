@@ -22,6 +22,15 @@ exit 1
 // overwrites a hook, and never writes into a hook directory that other
 // repositories may share.
 func (r Repo) InstallHooks(ctx context.Context) ([]string, error) {
+	// See b69b853f-5fe9-4a0d-b840-cd2b8d0d45a1:
+	// 642717f8f2f3fec2ed89a51f06620ca046e9412fdb515332e578f77ebfc4b22f.
+	super, err := r.line(ctx, "rev-parse", "--show-superproject-working-tree")
+	if err != nil {
+		return nil, err
+	}
+	if super != "" {
+		return []string{"hooks not installed in a Git submodule"}, nil
+	}
 	configured, err := r.Config(ctx, "core.hooksPath")
 	if err != nil {
 		return nil, err

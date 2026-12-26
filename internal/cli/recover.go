@@ -132,7 +132,7 @@ func runRecover(ctx context.Context, in *invocation) (*result, error) {
 	}
 	if len(changes) > 0 && !discard {
 		return nil, failf("there are uncommitted changes, --discard throws them away:\n  %s",
-			strings.Join(changes, "\n  "))
+			changeList(changes))
 	}
 
 	commits, err := git.FirstParents(ctx)
@@ -190,12 +190,20 @@ func runRecover(ctx context.Context, in *invocation) (*result, error) {
 	res.json["commit"] = commitValue(commit)
 	res.json["restored"] = commits[target]
 	res.json["taken-back"] = takenBack
-	res.json["discarded"] = append([]string{}, changes...)
+	// Only the files, see f4ed3f16-0855-4c2e-8044-86b1be1e0d0c:
+	// 5226118a454728e8feca16efbfb00ebb3bfaa0eff1cf568ca0cb87cf6a40e0d7.
+	discarded := []string{}
+	for _, c := range changes {
+		discarded = append(discarded, c.Path)
+	}
+	slices.Sort(discarded)
+	discarded = slices.Compact(discarded)
+	res.json["discarded"] = discarded
 	would := ""
 	if dryRun {
 		would = "would be "
 	}
-	for _, c := range changes {
+	for _, c := range discarded {
 		res.printf("%sdiscarded: %s\n", would, c)
 	}
 	if target == 0 {
@@ -229,7 +237,7 @@ func restore(ctx context.Context, git gitx.Repo, discard bool, commit string) er
 	}
 	if len(left) > 0 {
 		return failf("restored, but Git cannot remove these, remove them by hand "+
-			"(new commit: %q):\n  %s", commit, strings.Join(left, "\n  "))
+			"(new commit: %q):\n  %s", commit, changeList(left))
 	}
 	return nil
 }

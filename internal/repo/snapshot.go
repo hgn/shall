@@ -120,6 +120,9 @@ func encodeMeta(s *Snapshot) []byte {
 type snapshotDirectory struct {
 	snapshot *Snapshot // nil if it cannot be read
 	findings []Finding
+	// refsChanged is set if refs.txt is not the one of the snapshot, so that
+	// what it names says nothing.
+	refsChanged bool
 }
 
 func decodeMeta(data []byte, where string, errs *[]string) *Snapshot {
@@ -136,22 +139,23 @@ func decodeMeta(data []byte, where string, errs *[]string) *Snapshot {
 		Refs:   t.str("refs", true),
 		Config: t.str("config", true),
 	}
-	if _, ok := m["name"]; ok && !ValidSnapshotName(s.Name) {
+	if t.sound("name") && !ValidSnapshotName(s.Name) {
 		t.fail("invalid name %q", s.Name)
 	}
 	for key, dst := range map[string]*string{"description": &s.Description, "agent": &s.Agent} {
 		if _, ok := m[key]; !ok {
 			t.used[key] = true
-		} else if *dst = t.str(key, true); *dst == "" {
+		} else if *dst = t.str(key, true); t.sound(key) && *dst == "" {
 			t.fail("%s must not be empty", key)
 		}
 	}
-	if !authorPattern.MatchString(s.Author) {
+	if t.sound("author") && !authorPattern.MatchString(s.Author) {
 		t.fail("author is not of the form %q", "Name <email>")
 	}
-	if !hashPattern.MatchString(s.ID) || !hashPattern.MatchString(s.Refs) ||
-		!hashPattern.MatchString(s.Config) {
-		t.fail("id, refs and config must be hashes")
+	for _, h := range [][2]string{{"id", s.ID}, {"refs", s.Refs}, {"config", s.Config}} {
+		if t.sound(h[0]) && !hashPattern.MatchString(h[1]) {
+			t.fail("%s must be a hash", h[0])
+		}
 	}
 	t.done()
 	return s
@@ -211,19 +215,24 @@ func decodeRefs(data []byte, where string, errs *[]string) []Ref {
 	text := string(data)
 	out := make([]Ref, 0, strings.Count(text, "\n"))
 	last := ""
+	malformed, unsorted := false, false
 	for number := 1; text != ""; number++ {
 		line, rest, complete := strings.Cut(text, "\n")
 		text = rest
 		anchor, entry, ok := strings.Cut(line, " ")
 		id, version, ok2 := strings.Cut(anchor, ":")
 		switch {
+		case !ok || !ok2 || !isUUID(id) || !isHash(version) || !isHash(entry):
+			if !malformed {
+				*errs = append(*errs, fmt.Sprintf(
+					"%s: line %d is not \"<uuid>:<version> <entry id>\"", where, number))
+			}
+			malformed = true
+			continue
 		case !complete:
 			*errs = append(*errs, where+": the last line does not end with LF")
-		case !ok || !ok2 || !isUUID(id) || !isHash(version) || !isHash(entry):
-			*errs = append(*errs, fmt.Sprintf(
-				"%s: line %d is not \"<uuid>:<version> <entry id>\"", where, number))
-			continue
-		case id <= last:
+		case id <= last && !unsorted:
+			unsorted = true
 			*errs = append(*errs, fmt.Sprintf(
 				"%s: line %d is out of order or repeats a requirement", where, number))
 		}
@@ -271,11 +280,10 @@ func decodeSnapshot(dir string, meta, refs, config []byte, frozen frozenFiles) *
 	}
 	if h, err := s.Hash(); err != nil || h != s.ID {
 		mismatch("meta.toml does not match its id")
-	}
-	if dir != snapshotDir(s.Date, s.ID) {
+	} else if dir != snapshotDir(s.Date, s.ID) {
 		mismatch("the name of the directory does not match date and id")
 	}
-	if FileHash(refs) != s.Refs {
+	if d.refsChanged = FileHash(refs) != s.Refs; d.refsChanged {
 		mismatch("refs.txt does not match refs in meta.toml")
 	}
 	if FileHash(config) != s.Config {
@@ -325,6 +333,7 @@ func decodeSnapshots(snap Tree, keys map[string]string, cache *Cache) *snapshotS
 	}
 
 	kept, frozen := map[string]*Snapshot{}, frozenFiles{}
+	unchecked := map[*Snapshot]bool{}
 	decoded := map[string]bool{}
 	for _, dir := range slices.Sorted(maps.Keys(files)) {
 		var d *snapshotDirectory
@@ -343,6 +352,9 @@ func decodeSnapshots(snap Tree, keys map[string]string, cache *Cache) *snapshotS
 			continue
 		}
 		set.list = append(set.list, d.snapshot)
+		if d.refsChanged {
+			unchecked[d.snapshot] = true
+		}
 		// Only what has no findings can be reused without them.
 		if len(d.findings) == 0 {
 			kept[id], decoded[dir] = d.snapshot, true
@@ -358,6 +370,9 @@ func decodeSnapshots(snap Tree, keys map[string]string, cache *Cache) *snapshotS
 	type state struct{ id, version, entry string }
 	at := map[state]int{}
 	for _, s := range set.list {
+		if unchecked[s] {
+			continue
+		}
 		for _, l := range s.Lines {
 			k := state{l.ID, l.Version, l.Entry}
 			i, ok := at[k]

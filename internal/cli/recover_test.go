@@ -413,7 +413,7 @@ func TestRecoverDryRunKeepsUncommitted(t *testing.T) {
 	before := tree(t, s.dir)
 	s.fails("--discard", "recover", "--dry-run")
 	out := s.ok("recover", "--dry-run", "--discard")
-	if !strings.Contains(out, "would be discarded: ?? requirements/x") {
+	if !strings.Contains(out, "would be discarded: requirements/x") {
 		t.Errorf("output %q", out)
 	}
 	same(t, "dry run", tree(t, s.dir), before)

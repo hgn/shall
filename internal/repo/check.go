@@ -75,19 +75,22 @@ func check(snap Tree, keys map[string]string, cache *Cache, partners Resolver) (
 	default:
 		external = partners(&r.Config)
 	}
-	r.Foreign, r.incomplete = external.Foreign, len(external.Errors) > 0
+	// Without the configuration the partners are unknown too.
+	r.Foreign, r.incomplete = external.Foreign, len(external.Errors) > 0 || r.Config.unread
 	errs = append(errs, external.Errors...)
 	errs = append(errs, r.checkConfig()...)
 	errs = append(errs, checkAttributes(snap)...)
-	errs = append(errs, r.checkIndex(snap)...)
+	errs = append(errs, r.checkIndex(snap, directories)...)
 	for _, id := range r.IDs() {
 		if broken(directories[id]) {
 			continue
 		}
 		req := r.Requirements[id]
-		errs = append(errs, r.checkDeclared(req)...)
+		if !r.Config.unread {
+			errs = append(errs, r.checkDeclared(req)...)
+		}
 		errs = append(errs, directories[id].local...)
-		errs = append(errs, r.checkLinks(req)...)
+		errs = append(errs, r.checkLinks(req, directories)...)
 	}
 	errs = append(errs, r.checkCycles()...)
 	snapshots := decodeSnapshots(snap, keys, cache)
@@ -109,12 +112,15 @@ func NewFinding(code, message string, ids ...string) Finding {
 	return finding(code, message, ids...)
 }
 
+// A declared group without its parent is a matter of the format, see
+// 00813cea-b293-46dd-ace9-b7649469d310:
+// bea6eff5c705483bc34343853e2ad5c34afd412e61b4e5d67aad82fc0bba561d.
 func (r *Repository) checkConfig() []Finding {
 	var out []Finding
 	for _, g := range r.Config.Groups {
 		if len(g) > 1 && !r.Config.HasGroup(g[:len(g)-1]) {
-			out = append(out, finding("undeclared", fmt.Sprintf(
-				"group %q is declared but its parent %q is not",
+			out = append(out, finding("format", fmt.Sprintf(
+				ConfigFile+": group %q is declared but its parent %q is not",
 				JoinGroup(g), JoinGroup(g[:len(g)-1]))))
 		}
 	}
@@ -143,6 +149,7 @@ func (r *Repository) checkDeclared(req *Requirement) []Finding {
 	field := func(name string, v any, inContent bool) {
 		f, ok := r.Config.Fields[name]
 		switch {
+		case slices.Contains(r.Config.unreadFields, name) || ok && !knownType(f.Type):
 		case !ok:
 			add("undeclared", fmt.Sprintf("field %q is not declared", name))
 		case TypeOf(v) != f.Type:
@@ -175,107 +182,147 @@ func (r *Repository) checkDeclared(req *Requirement) []Finding {
 	return out
 }
 
-func checkLog(req *Requirement) []Finding {
-	var hashes, structure []Finding
-	add := func(dst *[]Finding, code, format string, args ...any) {
-		*dst = append(*dst, finding(code, fmt.Sprintf(format, args...), req.ID))
+// logDamaged reports whether the entries themselves are wrong.
+func logDamaged(found []Finding) bool {
+	return slices.ContainsFunc(found, func(f Finding) bool {
+		return f.Code == "log-hash" || f.Code == "log-structure"
+	})
+}
+
+// checkRequirement checks what the files of one requirement say about each
+// other. A cause is reported once, without what follows from it, see
+// 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
+func checkRequirement(req *Requirement, bad damage) []Finding {
+	log, diff := checkLog(req, bad)
+	if logDamaged(log) {
+		return log
+	}
+	missed := slices.ContainsFunc(log, func(f Finding) bool { return f.Code == "version-missing" })
+	return append(log, checkFiles(req, bad, diff, missed || len(bad.versions) > 0)...)
+}
+
+// checkLog also returns the parts in which the log and the current state
+// differ.
+func checkLog(req *Requirement, bad damage) (out []Finding, diff []string) {
+	add := func(code, format string, args ...any) {
+		out = append(out, finding(code, fmt.Sprintf(format, args...), req.ID))
 	}
 	if len(req.Log) == 0 {
-		add(&structure, "log-structure", "the log is empty")
-		return structure
+		add("log-structure", "the log is empty")
+		return out, nil
 	}
 	seen := map[string]bool{}
 	named := map[string]bool{}
 	for i := range req.Log {
 		e := &req.Log[i]
 		if h, err := e.Hash(); err != nil || h != e.ID {
-			add(&hashes, "log-hash", "log entry %d (%s) does not match its ID", i+1,
+			add("log-hash", "log entry %d (%s) does not match its ID", i+1,
 				MarkHash(e.ID, req.entryIDs()))
 		}
+	}
+	// What a changed entry says cannot be relied on.
+	if len(out) > 0 {
+		return out, nil
+	}
+	// One fault shows in several entries, the first says where it is.
+	structure := func(format string, args ...any) {
+		if len(out) == 0 {
+			add("log-structure", format, args...)
+		}
+	}
+	for i, e := range req.Log {
 		switch {
 		case i == 0 && len(e.Prev) != 0:
-			add(&structure, "log-structure", "the first log entry must have an empty prev")
+			structure("the first log entry must have an empty prev")
 		case i > 0 && len(e.Prev) == 0:
-			add(&structure, "log-structure", "log entry %d is a second first entry", i+1)
+			structure("log entry %d is a second first entry", i+1)
 		case len(e.Prev) > 2:
-			add(&structure, "log-structure", "log entry %d has more than two predecessors", i+1)
+			structure("log entry %d has more than two predecessors", i+1)
 		case len(e.Prev) == 2 && e.Prev[0] == e.Prev[1]:
-			add(&structure, "log-structure", "log entry %d names a predecessor twice", i+1)
+			structure("log entry %d names a predecessor twice", i+1)
 		}
 		for _, p := range e.Prev {
 			if !seen[p] {
-				add(&structure, "log-structure",
-					"log entry %d names %s, which does not stand before it", i+1,
+				structure("log entry %d names %s, which does not stand before it", i+1,
 					MarkHash(p, req.entryIDs()))
 			}
 			named[p] = true
 		}
 		if seen[e.ID] {
-			add(&structure, "log-structure", "log entry %d repeats the ID %s", i+1,
-				MarkHash(e.ID, req.entryIDs()))
+			structure("log entry %d repeats the ID %s", i+1, MarkHash(e.ID, req.entryIDs()))
 		}
 		seen[e.ID] = true
 	}
 	for i, e := range req.Log[:len(req.Log)-1] {
 		if !named[e.ID] {
-			add(&structure, "log-structure",
-				"log entry %d is a second head, only the last entry may be unnamed", i+1)
+			structure("log entry %d is a second head, only the last entry may be unnamed", i+1)
 		}
 	}
+	if len(out) > 0 {
+		return out, nil
+	}
 
-	out := append(hashes, structure...)
+	diff, problems := replayDiff(req)
 	current := req.Version()
+	head := req.Log[len(req.Log)-1].Version
 	for _, v := range req.LogVersions() {
-		if _, ok := req.Versions[v]; !ok && v != current {
-			add(&out, "version-missing", "version %s is named in the log but has no content",
+		// The content of the head is the one in requirement.toml. If that was
+		// changed, the replay says so.
+		if _, ok := req.Versions[v]; !ok && v != current && v != head && !bad.versions[v] {
+			add("version-missing", "version %s is named in the log but has no content",
 				MarkHash(v, req.LogVersions()))
 		}
 	}
 	for _, v := range slices.Sorted(maps.Keys(req.Versions)) {
 		if !slices.Contains(req.LogVersions(), v) {
-			add(&out, "format", "unneeded file: the log does not name version %s",
+			add("format", "unneeded file: the log does not name version %s",
 				MarkHash(v, req.LogVersions()))
 		}
 	}
-	if len(structure) == 0 {
-		diff, problems := replayDiff(req)
-		for _, p := range problems {
-			add(&out, "log-replay", "%s", p)
-		}
-		if len(diff) > 0 {
-			add(&out, "log-replay", "the log does not lead to the current state: %s differs",
-				strings.Join(diff, ", "))
-		}
+	for _, p := range problems {
+		add("log-replay", "%s", p)
 	}
-	return out
+	if len(diff) > 0 {
+		add("log-replay", "the log does not lead to the current state: %s differs",
+			strings.Join(diff, ", "))
+	}
+	return out, diff
 }
 
 // checkFiles compares the files in attachments/ with the attachments that the
-// current state, the old versions and the log name.
-func checkFiles(req *Requirement) []Finding {
+// current state, the old versions and the log name. partly is set if not all
+// old versions are known, which may name further files.
+func checkFiles(req *Requirement, bad damage, diff []string, partly bool) []Finding {
 	needed := map[string]string{} // hash -> name of one attachment
 	need := func(list []Attachment) {
 		for _, a := range list {
 			needed[a.Hash] = a.Name
 		}
 	}
-	need(req.Attachments)
-	need(ContentAttachments(req.Content))
 	for _, c := range req.Versions {
 		need(ContentAttachments(c))
 	}
 	for _, e := range req.Log {
 		need(toAttachments(e.Set[attachmentKey]))
 	}
+	// A state that the log does not lead to is reported as that.
+	if !slices.Contains(diff, attachmentKey) && !slices.Contains(diff, "version") {
+		need(req.Attachments)
+		need(ContentAttachments(req.Content))
+	}
 	var out []Finding
 	for _, h := range slices.Sorted(maps.Keys(needed)) {
-		if _, ok := req.Files[h]; !ok {
+		if _, ok := req.Files[h]; !ok && !bad.attachments[h] {
 			out = append(out, finding("attachment-missing", fmt.Sprintf(
 				"the file %s of attachment %q does not exist", MarkOther(h), needed[h]), req.ID))
 		}
 	}
+	for _, a := range slices.Concat(req.Attachments, ContentAttachments(req.Content)) {
+		needed[a.Hash] = a.Name
+	}
 	for _, h := range slices.Sorted(maps.Keys(req.Files)) {
-		if _, ok := needed[h]; !ok {
+		if _, ok := needed[h]; !ok && !partly && !bad.stray[h] {
 			out = append(out, finding("format",
 				fmt.Sprintf("unneeded file %s", AttachmentPath(req.ID, h)), req.ID))
 		}
@@ -283,21 +330,23 @@ func checkFiles(req *Requirement) []Finding {
 	return out
 }
 
-func (r *Repository) checkLinks(req *Requirement) []Finding {
+func (r *Repository) checkLinks(req *Requirement, directories map[string]*directory) []Finding {
+
 	var out []Finding
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, l := range req.Links {
 		// An unknown target may well exist at a partner that is missing.
-		if r.Lookup(l.Target) == nil && !r.incomplete {
+		// A target that is there but cannot be read is reported for itself.
+		if r.Lookup(l.Target) == nil && !r.incomplete && directories[l.Target] == nil {
 			out = append(out, finding("link-target", fmt.Sprintf(
 				"%s: the target %s does not exist", l.Type, r.ShortID(l.Target)), req.ID))
 		}
 		key := l.Type + " " + l.Target
-		if seen[key] {
+		if seen[key] == 1 {
 			out = append(out, finding("link-duplicate", fmt.Sprintf(
 				"two %s links to %s", l.Type, r.ShortID(l.Target)), req.ID))
 		}
-		seen[key] = true
+		seen[key]++
 	}
 	return out
 }

@@ -90,7 +90,7 @@ func runRemote(ctx context.Context, in *invocation) (*result, error) {
 		switch action {
 		case "remove":
 			if i < 0 {
-				return nil
+				return notDeclared("partner", name)
 			}
 			removed := cfg.Remotes[i]
 			cfg.Remotes = slices.Delete(cfg.Remotes, i, i+1)

@@ -306,6 +306,12 @@ func TestCheckFindsDamage(t *testing.T) {
 		parts := strings.Split(string(s[history]), "[[entry]]\n")
 		return "[[entry]]\n" + parts[1], "[[entry]]\n" + parts[2], "[[entry]]\n" + parts[3]
 	}
+	// reseal the hash of refs.txt, so that what it names counts.
+	refsOf := func(meta, refs *string, old, new string) {
+		before := FileHash([]byte(*refs))
+		*refs = strings.Replace(*refs, old, new, 1)
+		*meta = strings.Replace(*meta, before, FileHash([]byte(*refs)), 1)
+	}
 	tests := []struct {
 		name   string
 		damage func(Tree)
@@ -315,9 +321,9 @@ func TestCheckFindsDamage(t *testing.T) {
 		{"status changed by hand", replace(file, `status = "active"`, `status = "retired"`),
 			[]string{"log-replay"}},
 		{"text changed by hand", replace(file, "within 50 ms", "within 70 ms"),
-			[]string{"log-replay", "version-missing"}},
+			[]string{"log-replay"}},
 		{"old version changed", replace(version, "100 ms", "10 ms"),
-			[]string{"version-hash", "version-missing"}},
+			[]string{"version-hash"}},
 		{"old version removed", func(s Tree) { delete(s, version) },
 			[]string{"version-missing"}},
 		{"log entry removed", func(s Tree) {
@@ -335,7 +341,7 @@ func TestCheckFindsDamage(t *testing.T) {
 			[]string{"format"}},
 		{"log as an inline list", func(s Tree) {
 			s[history] = []byte("# by hand\nentry = [{id = \"x\"}]\n")
-		}, []string{"format", "index"}},
+		}, []string{"format"}},
 		{"log truncated within an entry", func(s Tree) {
 			s[history] = s[history][:len(s[history])-40]
 		}, []string{"format"}},
@@ -351,7 +357,7 @@ func TestCheckFindsDamage(t *testing.T) {
 					"[entry.set]", "[log.set]")...)
 		}, []string{"format"}},
 		{"log without requirement.toml", func(s Tree) { delete(s, file) },
-			[]string{"format", "index"}},
+			[]string{"format"}},
 		{"second log file", func(s Tree) {
 			s["requirements/"+refiningID+"/log-2.toml"] = s[history]
 		}, []string{"format"}},
@@ -362,7 +368,7 @@ func TestCheckFindsDamage(t *testing.T) {
 		{"string not normalized", replace(file, `x-team = "network"`, `x-team = " network"`),
 			[]string{"format"}},
 		{"label not declared", replace(ConfigFile, `"llr"`, ``), []string{"undeclared"}},
-		{"parent group not declared", replace(ConfigFile, `["gui"], `, ``), []string{"undeclared"}},
+		{"parent group not declared", replace(ConfigFile, `["gui"], `, ``), []string{"format"}},
 		{"link removed twice", func(s Tree) {
 			reseal(t, s, func(r *Requirement) {
 				gone := Link{Type: "replaces", Target: targetID}.String()
@@ -392,7 +398,7 @@ func TestCheckFindsDamage(t *testing.T) {
 		}, []string{"format"}},
 		{"attachment file changed", func(s Tree) {
 			s[AttachmentPath(refiningID, FileHash([]byte("x")))] = []byte("y")
-		}, []string{"attachment-hash", "format"}},
+		}, []string{"attachment-hash"}},
 		{"log cut off with its effects", func(s Tree) {
 			first, second, _ := cutAt(s)
 			s[history] = []byte(first + second)
@@ -432,14 +438,17 @@ func TestCheckFindsDamage(t *testing.T) {
 		{"refs.txt names another entry", snapshot(func(meta, refs *string) {
 			*refs = strings.Replace(*refs, entryIDs[2], entryIDs[1], 1)
 		}), []string{"snapshot-hash"}},
-		{"snapshot names a missing entry", snapshot(func(meta, refs *string) {
+		{"refs.txt with a wrong hash", snapshot(func(meta, refs *string) {
 			*refs = strings.Replace(*refs, entryIDs[2], oldVersion, 1)
+		}), []string{"snapshot-hash"}},
+		{"snapshot names a missing entry", snapshot(func(meta, refs *string) {
+			refsOf(meta, refs, entryIDs[2], oldVersion)
 		}), []string{"snapshot-hash", "snapshot-ref"}},
 		{"version of another entry", snapshot(func(meta, refs *string) {
-			*refs = strings.Replace(*refs, newVersion, oldVersion, 1)
+			refsOf(meta, refs, newVersion, oldVersion)
 		}), []string{"snapshot-hash", "snapshot-ref"}},
 		{"snapshot of a missing requirement", snapshot(func(meta, refs *string) {
-			*refs = strings.Replace(*refs, refiningID, "00000000-0000-4000-8000-000000000000", 1)
+			refsOf(meta, refs, refiningID, "00000000-0000-4000-8000-000000000000")
 		}), []string{"snapshot-hash", "snapshot-ref"}},
 		{"snapshot without a name", snapshot(func(meta, refs *string) {
 			*meta = strings.Replace(*meta, "name = \"release-1.0\"\n", "", 1)
@@ -514,17 +523,17 @@ func TestMergeEntry(t *testing.T) {
 	req.Log = append(req.Log, ours, theirs, merge)
 	req.Status, req.Rationale = "rejected", "ours"
 
-	if f := checkLog(req); len(f) > 0 {
+	if f := checkRequirement(req, damage{}); len(f) > 0 {
 		t.Fatal(f)
 	}
 	req.Status = "retired"
-	if got := codes(checkLog(req)); !slices.Equal(got, []string{"log-replay"}) {
+	if got := codes(checkRequirement(req, damage{})); !slices.Equal(got, []string{"log-replay"}) {
 		t.Errorf("codes = %v", got)
 	}
 
 	t.Run("two heads", func(t *testing.T) {
 		req.Log = req.Log[:3]
-		if got := codes(checkLog(req)); !slices.Equal(got, []string{"log-structure"}) {
+		if got := codes(checkRequirement(req, damage{})); !slices.Equal(got, []string{"log-structure"}) {
 			t.Errorf("codes = %v", got)
 		}
 	})
