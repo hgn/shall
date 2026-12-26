@@ -286,7 +286,9 @@ func (m *mutation) put(old, cur *repo.Requirement) error {
 	}
 	entry.ID = id
 	cur.Log = append(cur.Log, entry)
+	cur.LogData = repo.AppendLog(cur.LogData, entry)
 	m.files[repo.RequirementPath(cur.ID)] = repo.EncodeRequirement(cur)
+	m.files[repo.LogPath(cur.ID)] = cur.LogData
 	m.changed = append(m.changed, c)
 	m.heads[cur.ID] = id
 	return nil

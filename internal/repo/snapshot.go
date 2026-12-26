@@ -1,8 +1,6 @@
 package repo
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -35,10 +33,11 @@ type Snapshot struct {
 	Date        time.Time
 	Author      string
 	Agent       string
-	Refs        string // hash of refs.txt
-	Remotes     []Remote
-	Dir         string // name of its directory
-	Lines       []Ref  // of refs.txt
+	Refs        string  // hash of refs.txt
+	Config      string  // hash of its shall.toml
+	Dir         string  // name of its directory
+	Lines       []Ref   // of refs.txt
+	Frozen      *Config // its shall.toml, which snapshots with equal files share
 }
 
 // Table returns meta.toml without the ID, in the form that is hashed.
@@ -48,19 +47,13 @@ func (s *Snapshot) Table() map[string]any {
 		"date":   s.Date.UTC().Format(DateFormat),
 		"author": s.Author,
 		"refs":   s.Refs,
+		"config": s.Config,
 	}
 	if s.Description != "" {
 		t["description"] = s.Description
 	}
 	if s.Agent != "" {
 		t["agent"] = s.Agent
-	}
-	if len(s.Remotes) > 0 {
-		list := make([]any, len(s.Remotes))
-		for i, r := range s.Remotes {
-			list[i] = map[string]any{"name": r.Name, "url": r.URL, "commit": r.Commit}
-		}
-		t["remote"] = list
 	}
 	return t
 }
@@ -71,11 +64,6 @@ func (s *Snapshot) Hash() (string, error) { return canon.Hash(s.Table()) }
 // snapshotDir is the name of the directory: the day and the start of the ID.
 func snapshotDir(date time.Time, id string) string {
 	return date.UTC().Format("2006-01-02") + "-" + cut(id, 8)
-}
-
-func refsHash(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 // EncodeRefs renders refs.txt for the current state of the requirements.
@@ -90,22 +78,24 @@ func (r *Repository) EncodeRefs() []byte {
 	return b
 }
 
-// Seal sets what follows from the rest of the snapshot and from refs.txt, and
-// returns its files.
-func (s *Snapshot) Seal(refs []byte) (map[string][]byte, error) {
+// Seal sets what follows from the rest of the snapshot, from refs.txt and from
+// its copy of shall.toml, and returns its files.
+func (s *Snapshot) Seal(refs, config []byte) (map[string][]byte, error) {
 	var errs []string
-	if s.Lines = decodeRefs(refs, refsFile, &errs); len(errs) > 0 {
+	s.Lines = decodeRefs(refs, refsFile, &errs)
+	if s.Frozen = decodeFrozen(config, &errs); len(errs) > 0 {
 		return nil, errors.New(strings.Join(errs, "; "))
 	}
-	s.Refs = refsHash(refs)
+	s.Refs, s.Config = FileHash(refs), FileHash(config)
 	var err error
 	if s.ID, err = s.Hash(); err != nil {
 		return nil, fmt.Errorf("hash the snapshot: %w", err)
 	}
 	s.Dir = snapshotDir(s.Date, s.ID)
 	return map[string][]byte{
-		path.Join(SnapshotsDir, s.Dir, metaFile): encodeMeta(s),
-		path.Join(SnapshotsDir, s.Dir, refsFile): refs,
+		path.Join(SnapshotsDir, s.Dir, metaFile):   encodeMeta(s),
+		path.Join(SnapshotsDir, s.Dir, refsFile):   refs,
+		path.Join(SnapshotsDir, s.Dir, ConfigFile): config,
 	}, nil
 }
 
@@ -122,12 +112,7 @@ func encodeMeta(s *Snapshot) []byte {
 		w.kv("agent", s.Agent)
 	}
 	w.kv("refs", s.Refs)
-	for _, r := range s.Remotes {
-		w.WriteString("\n[[remote]]\n")
-		w.kv("name", r.Name)
-		w.kv("url", r.URL)
-		w.kv("commit", r.Commit)
-	}
+	w.kv("config", s.Config)
 	return []byte(w.String())
 }
 
@@ -149,6 +134,7 @@ func decodeMeta(data []byte, where string, errs *[]string) *Snapshot {
 		Date:   t.date("date"),
 		Author: t.str("author", true),
 		Refs:   t.str("refs", true),
+		Config: t.str("config", true),
 	}
 	if _, ok := m["name"]; ok && !ValidSnapshotName(s.Name) {
 		t.fail("invalid name %q", s.Name)
@@ -163,15 +149,41 @@ func decodeMeta(data []byte, where string, errs *[]string) *Snapshot {
 	if !authorPattern.MatchString(s.Author) {
 		t.fail("author is not of the form %q", "Name <email>")
 	}
-	if !hashPattern.MatchString(s.ID) || !hashPattern.MatchString(s.Refs) {
-		t.fail("id and refs must be hashes")
-	}
-	s.Remotes = t.remotes(where)
-	if _, ok := m["remote"]; ok && len(s.Remotes) == 0 {
-		t.fail("remote must not be empty")
+	if !hashPattern.MatchString(s.ID) || !hashPattern.MatchString(s.Refs) ||
+		!hashPattern.MatchString(s.Config) {
+		t.fail("id, refs and config must be hashes")
 	}
 	t.done()
 	return s
+}
+
+// decodeFrozen reads the shall.toml of a snapshot. A version of the
+// specification that is not known is no reason to refuse the whole repository
+// here, it only makes this file unreadable.
+func decodeFrozen(data []byte, errs *[]string) *Config {
+	var found []string
+	config, err := decodeConfig(data, &found)
+	if err != nil {
+		found = append(found, ConfigFile+": "+err.Error())
+	}
+	*errs = append(*errs, found...)
+	return &config
+}
+
+// frozenFiles remembers the decoded copies of shall.toml: most snapshots hold
+// the same one, and every command reads all snapshots.
+type frozenFiles map[string]struct {
+	config *Config
+	errs   []string
+}
+
+func (f frozenFiles) decode(data []byte) (*Config, []string) {
+	got, ok := f[string(data)]
+	if !ok {
+		got.config = decodeFrozen(data, &got.errs)
+		f[string(data)] = got
+	}
+	return got.config, got.errs
 }
 
 // isHash and isUUID are hashPattern and uuidPattern for the lines of refs.txt,
@@ -221,7 +233,7 @@ func decodeRefs(data []byte, where string, errs *[]string) []Ref {
 	return out
 }
 
-func decodeSnapshot(dir string, meta, refs []byte) *snapshotDirectory {
+func decodeSnapshot(dir string, meta, refs, config []byte, frozen frozenFiles) *snapshotDirectory {
 	d := &snapshotDirectory{}
 	prefix := path.Join(SnapshotsDir, dir)
 	var errs []string
@@ -236,6 +248,16 @@ func decodeSnapshot(dir string, meta, refs []byte) *snapshotDirectory {
 		errs = append(errs, path.Join(prefix, refsFile)+": missing or not a regular file")
 	} else {
 		lines = decodeRefs(refs, path.Join(prefix, refsFile), &errs)
+	}
+	var settings *Config
+	if config == nil {
+		errs = append(errs, path.Join(prefix, ConfigFile)+": missing or not a regular file")
+	} else {
+		var found []string
+		settings, found = frozen.decode(config)
+		for _, m := range found {
+			errs = append(errs, prefix+"/"+m)
+		}
 	}
 	for _, m := range errs {
 		d.findings = append(d.findings, finding("format", m))
@@ -253,10 +275,13 @@ func decodeSnapshot(dir string, meta, refs []byte) *snapshotDirectory {
 	if dir != snapshotDir(s.Date, s.ID) {
 		mismatch("the name of the directory does not match date and id")
 	}
-	if refsHash(refs) != s.Refs {
+	if FileHash(refs) != s.Refs {
 		mismatch("refs.txt does not match refs in meta.toml")
 	}
-	s.Dir, s.Lines = dir, lines
+	if FileHash(config) != s.Config {
+		mismatch("shall.toml does not match config in meta.toml")
+	}
+	s.Dir, s.Lines, s.Frozen = dir, lines, settings
 	d.snapshot = s
 	return d
 }
@@ -288,7 +313,8 @@ func decodeSnapshots(snap Tree, keys map[string]string, cache *Cache) *snapshotS
 		if parts[0] != SnapshotsDir {
 			continue
 		}
-		if len(parts) != 3 || snap[p] == nil || (parts[2] != metaFile && parts[2] != refsFile) {
+		if len(parts) != 3 || snap[p] == nil || (parts[2] != metaFile && parts[2] != refsFile &&
+			parts[2] != ConfigFile) {
 			set.findings = append(set.findings, finding("format", p+": unknown file"))
 			continue
 		}
@@ -298,7 +324,7 @@ func decodeSnapshots(snap Tree, keys map[string]string, cache *Cache) *snapshotS
 		files[parts[1]][parts[2]] = snap[p]
 	}
 
-	kept := map[string]*Snapshot{}
+	kept, frozen := map[string]*Snapshot{}, frozenFiles{}
 	decoded := map[string]bool{}
 	for _, dir := range slices.Sorted(maps.Keys(files)) {
 		var d *snapshotDirectory
@@ -309,7 +335,8 @@ func decodeSnapshots(snap Tree, keys map[string]string, cache *Cache) *snapshotS
 			}
 		}
 		if d == nil {
-			d = decodeSnapshot(dir, files[dir][metaFile], files[dir][refsFile])
+			d = decodeSnapshot(dir, files[dir][metaFile], files[dir][refsFile],
+				files[dir][ConfigFile], frozen)
 		}
 		set.findings = append(set.findings, d.findings...)
 		if d.snapshot == nil {

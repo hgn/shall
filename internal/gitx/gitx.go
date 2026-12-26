@@ -5,13 +5,18 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -312,13 +317,13 @@ func (r Repo) Commit(ctx context.Context, files map[string][]byte, message strin
 	previous := map[string][]byte{}
 	var createdDirs []string
 	staged, committed := false, false
+	for p := range files {
+		paths = append(paths, p)
+	}
 	// The index entries as they are now, to put them back exactly.
 	entries, err := r.run(ctx, "", append([]string{"ls-files", "--stage", "-z", "--"}, paths...)...)
 	if err != nil {
 		return "", err
-	}
-	for p := range files {
-		paths = append(paths, p)
 	}
 	defer func() {
 		if err == nil || committed {
@@ -392,22 +397,38 @@ func (r Repo) Commit(ctx context.Context, files map[string][]byte, message strin
 // verifyStaged fails if Git changed a file on the way into the index, which a
 // filter or a rule outside of .gitattributes can still make it do.
 func (r Repo) verifyStaged(ctx context.Context, files map[string][]byte) error {
+	// One call for all files: a command can write thousands of them.
+	out, err := r.run(ctx, "", append([]string{"ls-files", "--stage", "-z", "--"},
+		slices.Collect(maps.Keys(files))...)...)
+	if err != nil {
+		return err
+	}
+	staged := map[string]string{} // path -> object ID
+	for _, record := range strings.Split(string(out), "\x00") {
+		info, p, _ := strings.Cut(record, "\t")
+		if fields := strings.Fields(info); len(fields) == 3 {
+			staged[p] = fields[1]
+		}
+	}
 	for p, data := range files {
-		staged, err := r.run(ctx, "", "ls-files", "--stage", "--", p)
-		if err != nil {
-			return err
-		}
-		want, err := r.run(ctx, string(data), "hash-object", "--no-filters", "--stdin")
-		if err != nil {
-			return err
-		}
-		fields := strings.Fields(string(staged))
-		if len(fields) < 2 || fields[1] != strings.TrimSpace(string(want)) {
+		if staged[p] != blobID(data, len(staged[p])) {
 			return fmt.Errorf("git would store %s changed, look for filters and attributes "+
 				"outside of the repository", p)
 		}
 	}
 	return nil
+}
+
+// blobID is the object ID of a file with these bytes. The length of another ID
+// of the repository tells its hash function.
+func blobID(data []byte, length int) string {
+	h := sha1.New()
+	if length == 2*sha256.Size {
+		h = sha256.New()
+	}
+	fmt.Fprintf(h, "blob %d\x00", len(data))
+	h.Write(data)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // MkdirAll is os.MkdirAll that returns the directories it created, outermost

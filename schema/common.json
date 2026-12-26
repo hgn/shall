@@ -43,7 +43,7 @@
       "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
     },
     "snapshot": {
-      "description": "The keys of meta.toml except refs, and the number of requirements.",
+      "description": "The keys of meta.toml except refs and config, and the number of requirements.",
       "type": "object",
       "properties": {
         "id": {
@@ -65,13 +65,6 @@
         "agent": {
           "type": "string",
           "minLength": 1
-        },
-        "remotes": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/remote"
-          },
-          "minItems": 1
         },
         "requirements": {
           "type": "integer",

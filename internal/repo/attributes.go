@@ -17,10 +17,12 @@ const AttributesLine = "* -text"
 var samplePaths = []string{
 	ConfigFile, IndexFile, AttributesFile,
 	RequirementPath("00000000-0000-4000-8000-000000000000"),
+	LogPath("00000000-0000-4000-8000-000000000000"),
 	VersionPath("00000000-0000-4000-8000-000000000000", strings.Repeat("0", 64)),
 	AttachmentPath("00000000-0000-4000-8000-000000000000", strings.Repeat("0", 64)),
 	SnapshotsDir + "/2000-01-01-00000000/" + metaFile,
 	SnapshotsDir + "/2000-01-01-00000000/" + refsFile,
+	SnapshotsDir + "/2000-01-01-00000000/" + ConfigFile,
 }
 
 // HasAttributesLine reports whether data contains the required line.

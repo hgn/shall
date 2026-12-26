@@ -33,8 +33,8 @@ func appendix(t *testing.T) []string {
 	for _, m := range regexp.MustCompile("(?s)```[a-z]*\n(.*?)```").FindAllStringSubmatch(a, -1) {
 		blocks = append(blocks, m[1])
 	}
-	if len(blocks) != 8 {
-		t.Fatalf("Appendix A has %d code blocks, want 8", len(blocks))
+	if len(blocks) != 10 {
+		t.Fatalf("Appendix A has %d code blocks, want 10", len(blocks))
 	}
 	return blocks
 }
@@ -77,16 +77,15 @@ func simple(t *testing.T, id string, content map[string]any) *Requirement {
 func appendixTree(t *testing.T) Tree {
 	t.Helper()
 	b := appendix(t)
-	config := Config{SpecVersion: SpecVersion, Groups: [][]string{{"gui"}, {"gui", "left"}},
-		Labels: []string{"llr"},
-		Fields: map[string]Field{"x-team": {Type: "string", Default: ""}}}
 	target := simple(t, targetID,
 		map[string]any{"text": "The interface reacts without a noticeable delay."})
 	return Tree{
-		ConfigFile:                          EncodeConfig(&config),
+		ConfigFile:                          []byte(b[7]),
 		RequirementPath(targetID):           EncodeRequirement(target),
+		LogPath(targetID):                   AppendLog(nil, target.Log...),
 		RequirementPath(refiningID):         []byte(b[2]),
-		VersionPath(refiningID, oldVersion): []byte(b[3]),
+		LogPath(refiningID):                 []byte(b[3]),
+		VersionPath(refiningID, oldVersion): []byte(b[4]),
 		AttributesFile:                      []byte("* -text\n"),
 		IndexFile: EncodeIndex(map[string]string{
 			targetID: target.Log[0].ID, refiningID: entryIDs[2]}),
@@ -121,7 +120,7 @@ func TestAppendixCanonicalJSON(t *testing.T) {
 		hash  string
 	}{
 		{"content", content, b[1], targetVersion},
-		{"first log entry", first.Table(), b[4], entryIDs[0]},
+		{"first log entry", first.Table(), b[5], entryIDs[0]},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,15 +143,19 @@ func TestAppendixCanonicalJSON(t *testing.T) {
 func TestAppendixSnapshot(t *testing.T) {
 	t.Parallel()
 	b := appendix(t)
-	refs, meta, canonical := b[5], b[6], strings.TrimSuffix(b[7], "\n")
+	refs, config, meta, canonical := b[6], b[7], b[8], strings.TrimSuffix(b[9], "\n")
 	const (
-		id        = "27b062835fb24defd9d42e98f0c880625c7b32fbfea3bd2509db056b27e50a86"
+		configSum = "5eb0eb30f038dd7232bf725ae51e2841657bbae34afce170404a7334ba48b727"
+		id        = "b5636bb219d9aff4f7d674ebd04db9f38f9c5077151a637552641314a5c1434c"
 		refsSum   = "14f23825523c10d73c30f11ea6ed521546c7f2ea50aa5bda80551fe71631d7e2"
-		directory = "2027-01-16-27b06283"
+		directory = "2027-01-16-b5636bb2"
 	)
 	sum := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 	if got := sum(refs); got != refsSum {
 		t.Errorf("hash of refs.txt = %s", got)
+	}
+	if got := sum(config); got != configSum {
+		t.Errorf("hash of shall.toml = %s", got)
 	}
 	if got := sum(canonical); got != id {
 		t.Errorf("hash of the canonical JSON = %s", got)
@@ -169,15 +172,15 @@ func TestAppendixSnapshot(t *testing.T) {
 	s := &Snapshot{Name: "release-1.0", Description: "As delivered.",
 		Date:   time.Date(2027, 1, 16, 8, 0, 0, 0, time.UTC),
 		Author: "Hagen <hagen@example.org>"}
-	files, err := s.Seal([]byte(refs))
+	files, err := s.Seal([]byte(refs), []byte(config))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := canon.Marshal(s.Table()); err != nil || string(got) != canonical {
 		t.Errorf("canonical JSON %v\n got %s\nwant %s", err, got, canonical)
 	}
-	if s.ID != id || s.Refs != refsSum || s.Dir != directory {
-		t.Errorf("id %s, refs %s, directory %s", s.ID, s.Refs, s.Dir)
+	if s.ID != id || s.Refs != refsSum || s.Config != configSum || s.Dir != directory {
+		t.Errorf("id %s, refs %s, config %s, directory %s", s.ID, s.Refs, s.Config, s.Dir)
 	}
 	path := SnapshotsDir + "/" + directory + "/"
 	if got := string(files[path+"meta.toml"]); got != meta {
@@ -186,6 +189,7 @@ func TestAppendixSnapshot(t *testing.T) {
 
 	// The files of the specification as they are pass the checks.
 	tree[path+"meta.toml"], tree[path+"refs.txt"] = []byte(meta), []byte(refs)
+	tree[path+"shall.toml"] = []byte(config)
 	r, errs, _ := load(t, tree)
 	if len(errs) > 0 || len(r.Snapshots) != 1 {
 		t.Fatalf("errors %v, snapshots %v", errs, r.Snapshots)
@@ -236,9 +240,19 @@ func TestAppendixRepository(t *testing.T) {
 		t.Errorf("messages = %q", got)
 	}
 
+	t.Run("files are written as the specification shows them", func(t *testing.T) {
+		if got := string(AppendLog(nil, req.Log...)); got != string(snap[LogPath(refiningID)]) {
+			t.Errorf("log.toml\n%s", got)
+		}
+		if got := string(EncodeRequirement(req)); got != string(snap[RequirementPath(refiningID)]) {
+			t.Errorf("requirement.toml\n%s", got)
+		}
+	})
+
 	t.Run("rewritten file is equivalent", func(t *testing.T) {
 		again := maps.Clone(snap)
 		again[RequirementPath(refiningID)] = EncodeRequirement(req)
+		again[LogPath(refiningID)] = AppendLog(nil, req.Log...)
 		r, errs, _ := load(t, again)
 		if len(errs) > 0 {
 			t.Fatal(errs)
@@ -263,6 +277,7 @@ func codes(findings []Finding) []string {
 func TestCheckFindsDamage(t *testing.T) {
 	t.Parallel()
 	file := RequirementPath(refiningID)
+	history := LogPath(refiningID)
 	version := VersionPath(refiningID, oldVersion)
 	replace := func(path, old, new string) func(Tree) {
 		return func(s Tree) {
@@ -270,20 +285,33 @@ func TestCheckFindsDamage(t *testing.T) {
 		}
 	}
 	b := appendix(t)
+	const dir = "snapshots/2027-01-16-b5636bb2/"
 	snapshot := func(change func(meta, refs *string)) func(Tree) {
 		return func(s Tree) {
-			refs, meta := b[5], b[6]
+			refs, meta := b[6], b[8]
 			change(&meta, &refs)
-			s["snapshots/2027-01-16-27b06283/meta.toml"] = []byte(meta)
-			s["snapshots/2027-01-16-27b06283/refs.txt"] = []byte(refs)
+			s[dir+"meta.toml"] = []byte(meta)
+			s[dir+"refs.txt"] = []byte(refs)
+			s[dir+"shall.toml"] = []byte(b[7])
 		}
+	}
+	// frozen damages the shall.toml of a sound snapshot.
+	frozen := func(change func(Tree, string)) func(Tree) {
+		return func(s Tree) {
+			snapshot(func(meta, refs *string) {})(s)
+			change(s, dir+"shall.toml")
+		}
+	}
+	cutAt := func(s Tree) (first, second, third string) {
+		parts := strings.Split(string(s[history]), "[[entry]]\n")
+		return "[[entry]]\n" + parts[1], "[[entry]]\n" + parts[2], "[[entry]]\n" + parts[3]
 	}
 	tests := []struct {
 		name   string
 		damage func(Tree)
 		want   []string
 	}{
-		{"old message changed", replace(file, "100 ms.", "90 ms."), []string{"log-hash"}},
+		{"old message changed", replace(history, "sluggish", "slow"), []string{"log-hash"}},
 		{"status changed by hand", replace(file, `status = "active"`, `status = "retired"`),
 			[]string{"log-replay"}},
 		{"text changed by hand", replace(file, "within 50 ms", "within 70 ms"),
@@ -293,11 +321,37 @@ func TestCheckFindsDamage(t *testing.T) {
 		{"old version removed", func(s Tree) { delete(s, version) },
 			[]string{"version-missing"}},
 		{"log entry removed", func(s Tree) {
-			text := string(s[file])
-			start := strings.Index(text, "[[log]]\nid = \"4926")
-			end := strings.Index(text, "[[log]]\nid = \"f2dd")
-			s[file] = []byte(text[:start] + text[end:])
+			first, _, third := cutAt(s)
+			s[history] = []byte(first + third)
 		}, []string{"log-structure"}},
+		{"log reordered", func(s Tree) {
+			first, second, third := cutAt(s)
+			s[history] = []byte(second + "\n" + first + third)
+		}, []string{"log-structure"}},
+		{"log missing", func(s Tree) { delete(s, history) }, []string{"format"}},
+		{"log not a file", func(s Tree) { s[history] = nil }, []string{"format"}},
+		{"log empty", func(s Tree) { s[history] = []byte{} }, []string{"format"}},
+		{"log without entries", func(s Tree) { s[history] = []byte("entry = []\n") },
+			[]string{"format"}},
+		{"log truncated within an entry", func(s Tree) {
+			s[history] = s[history][:len(s[history])-40]
+		}, []string{"format"}},
+		{"log truncated between entries", func(s Tree) {
+			first, second, _ := cutAt(s)
+			s[history] = []byte(first + second)
+		}, []string{"index", "log-replay"}},
+		{"unknown key in the log", replace(history, "[[entry]]", "note = 1\n[[entry]]"),
+			[]string{"format"}},
+		{"log left in requirement.toml", func(s Tree) {
+			s[file] = append(s[file],
+				strings.ReplaceAll(strings.ReplaceAll(string(s[history]), "[[entry]]", "[[log]]"),
+					"[entry.set]", "[log.set]")...)
+		}, []string{"format"}},
+		{"log without requirement.toml", func(s Tree) { delete(s, file) },
+			[]string{"format", "index"}},
+		{"second log file", func(s Tree) {
+			s["requirements/"+refiningID+"/log-2.toml"] = s[history]
+		}, []string{"format"}},
 		{"unknown key", replace(file, "status", "colour = \"red\"\nstatus"), []string{"format"}},
 		{"unknown file", func(s Tree) {
 			s["requirements/"+refiningID+"/notes.txt"] = []byte("x")
@@ -337,10 +391,9 @@ func TestCheckFindsDamage(t *testing.T) {
 			s[AttachmentPath(refiningID, FileHash([]byte("x")))] = []byte("y")
 		}, []string{"attachment-hash", "format"}},
 		{"log cut off with its effects", func(s Tree) {
-			text := string(s[file])
-			start := strings.Index(text, "\n[[log]]\nid = \"f2dd")
-			text = text[:start]
-			text = strings.Replace(text, `status = "active"`, `status = "draft"`, 1)
+			first, second, _ := cutAt(s)
+			s[history] = []byte(first + second)
+			text := strings.Replace(string(s[file]), `status = "active"`, `status = "draft"`, 1)
 			s[file] = []byte(strings.Replace(text,
 				`rationale = "Tests with 80 ms and 60 ms showed that users notice the delay."`,
 				`rationale = ""`, 1))
@@ -362,7 +415,10 @@ func TestCheckFindsDamage(t *testing.T) {
 			[]string{"gitattributes"}},
 		{"attributes without the line", replace(AttributesFile, "* -text", "*.png binary"),
 			[]string{"gitattributes"}},
-		{"target missing", func(s Tree) { delete(s, RequirementPath(targetID)) },
+		{"target missing", func(s Tree) {
+			delete(s, RequirementPath(targetID))
+			delete(s, LogPath(targetID))
+		},
 			[]string{"index", "link-target"}},
 		{"snapshot changed", snapshot(func(meta, refs *string) {
 			*meta = strings.Replace(*meta, "As delivered.", "As planned.", 1)
@@ -393,17 +449,36 @@ func TestCheckFindsDamage(t *testing.T) {
 		}), []string{"format"}},
 		{"snapshot without refs.txt", func(s Tree) {
 			snapshot(func(meta, refs *string) {})(s)
-			delete(s, "snapshots/2027-01-16-27b06283/refs.txt")
+			delete(s, dir+"refs.txt")
 		}, []string{"format"}},
 		{"unknown file in snapshots", func(s Tree) { s["snapshots/notes.txt"] = []byte("x") },
 			[]string{"format"}},
 		{"snapshot in another directory", func(s Tree) {
 			snapshot(func(meta, refs *string) {})(s)
-			for _, f := range []string{"meta.toml", "refs.txt"} {
-				s["snapshots/2027-01-16-00000000/"+f] = s["snapshots/2027-01-16-27b06283/"+f]
-				delete(s, "snapshots/2027-01-16-27b06283/"+f)
+			for _, f := range []string{"meta.toml", "refs.txt", "shall.toml"} {
+				s["snapshots/2027-01-16-00000000/"+f] = s[dir+f]
+				delete(s, dir+f)
 			}
 		}, []string{"snapshot-hash"}},
+		{"frozen configuration changed", frozen(func(s Tree, p string) {
+			s[p] = []byte(strings.Replace(string(s[p]), `"llr"`, `"other"`, 1))
+		}), []string{"snapshot-hash"}},
+		{"frozen configuration reformatted", frozen(func(s Tree, p string) {
+			s[p] = append(s[p], "# a comment\n"...)
+		}), []string{"snapshot-hash"}},
+		{"frozen configuration missing", frozen(func(s Tree, p string) { delete(s, p) }),
+			[]string{"format"}},
+		{"frozen configuration broken", frozen(func(s Tree, p string) { s[p] = []byte("x =") }),
+			[]string{"format"}},
+		{"frozen configuration of another version", frozen(func(s Tree, p string) {
+			s[p] = []byte("spec-version = \"9.9\"\n")
+		}), []string{"format"}},
+		{"snapshot with the old remote table", snapshot(func(meta, refs *string) {
+			*meta += "\n[[remote]]\nname = \"r\"\nurl = \"u\"\ncommit = \"c\"\n"
+		}), []string{"format"}},
+		{"snapshot without config", snapshot(func(meta, refs *string) {
+			*meta, _, _ = strings.Cut(*meta, "config = ")
+		}), []string{"format"}},
 		{"partner", func(s Tree) {
 			s[ConfigFile] = append(s[ConfigFile],
 				"\n[[remote]]\nname = \"r\"\nurl = \"u\"\ncommit = \"c\"\n"...)
@@ -521,6 +596,7 @@ func reseal(t *testing.T, s Tree, change func(*Requirement)) {
 	req := r.Requirements[refiningID]
 	change(req)
 	s[RequirementPath(refiningID)] = EncodeRequirement(req)
+	s[LogPath(refiningID)] = AppendLog(nil, req.Log...)
 	s[IndexFile] = EncodeIndex(r.Heads())
 }
 
@@ -546,6 +622,7 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	snap := Tree{
 		ConfigFile:                       EncodeConfig(&Config{SpecVersion: SpecVersion}),
 		RequirementPath(targetID):        EncodeRequirement(req),
+		LogPath(targetID):                AppendLog(nil, req.Log...),
 		VersionPath(targetID, old):       EncodeContent(req.Versions[old]),
 		AttributesFile:                   []byte("* -text\n"),
 		IndexFile:                        EncodeIndex(map[string]string{targetID: req.Log[len(req.Log)-1].ID}),
@@ -620,5 +697,39 @@ func TestAttributeRules(t *testing.T) {
 				t.Errorf("findings %v, want ok = %v", f, tt.ok)
 			}
 		})
+	}
+}
+
+// Enough requirements to be decoded in parallel, with a finding in some of them.
+func TestLoadMany(t *testing.T) {
+	t.Parallel()
+	snap := Tree{
+		ConfigFile:     EncodeConfig(&Config{SpecVersion: SpecVersion}),
+		AttributesFile: []byte("* -text\n"),
+	}
+	heads := map[string]string{}
+	var broken []string
+	for i := range 200 {
+		id := fmt.Sprintf("%08x-0000-4000-8000-000000000000", i)
+		req := simple(t, id, map[string]any{"text": "t"})
+		snap[RequirementPath(id)] = EncodeRequirement(req)
+		snap[LogPath(id)] = AppendLog(nil, req.Log...)
+		heads[id] = req.Log[0].ID
+		if i%7 == 0 {
+			snap[LogPath(id)] = []byte("x =")
+			broken = append(broken, id)
+		}
+	}
+	snap[IndexFile] = EncodeIndex(heads)
+	r, errs, _ := load(t, snap)
+	var got []string
+	for _, f := range errs {
+		if f.Code != "format" {
+			t.Fatalf("finding %+v", f)
+		}
+		got = append(got, f.IDs...)
+	}
+	if len(r.Requirements) != 200 || !slices.Equal(got, broken) {
+		t.Errorf("%d requirements, findings for %v", len(r.Requirements), got)
 	}
 }

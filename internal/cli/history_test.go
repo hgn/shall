@@ -40,6 +40,7 @@ func (s *sandbox) forge(id string) {
 		renamed[e.ID], e.ID = h, h
 	}
 	s.write(repo.RequirementPath(id), string(repo.EncodeRequirement(req)))
+	s.write(repo.LogPath(id), string(repo.AppendLog(nil, req.Log...)))
 	s.write(repo.IndexFile, string(repo.EncodeIndex(r.Heads())))
 	s.git("commit", "-qam", "forge")
 }

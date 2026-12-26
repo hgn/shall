@@ -39,8 +39,6 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Declarations are not part of a snapshot, so what it uses counts too.
-	usedGroups, usedLabels := map[string]bool{}, map[string]bool{}
 	at, atSnapshot := in.flag("--snapshot")
 	if atSnapshot {
 		s, err := findSnapshot(r, at)
@@ -52,19 +50,11 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 			return nil, err
 		}
 		r, errs = then.r, then.errs
-		for _, req := range r.Requirements {
-			for n := range req.Group {
-				usedGroups[repo.JoinGroup(req.Group[:n+1])] = true
-			}
-			for _, l := range req.Labels {
-				usedLabels[l] = true
-			}
-		}
 	}
 	var group []string
 	if g, ok := in.flag("--group"); ok {
 		group = strings.Split(g, ":")
-		if !r.Config.HasGroup(group) && !usedGroups[g] {
+		if !r.Config.HasGroup(group) {
 			return nil, failf("group %q is not declared", g)
 		}
 	}
@@ -72,7 +62,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	if l, ok := in.flag("--labels"); ok {
 		for _, label := range strings.Split(l, ",") {
 			label = strings.TrimSpace(label)
-			if !slices.Contains(declaredOr(r.Config.Labels, usedLabels), label) {
+			if !slices.Contains(r.Config.Labels, label) {
 				return nil, failf("label %q is not declared", label)
 			}
 			labels = append(labels, label)

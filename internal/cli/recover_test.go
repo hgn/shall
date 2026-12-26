@@ -349,7 +349,7 @@ func TestRecoverWhatTheIndexReveals(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
-	before := s.read(repo.RequirementPath(a))
+	before, history := s.read(repo.RequirementPath(a)), s.read(repo.LogPath(a))
 	s.ok("modify", a, "--status", "active", "-m", "m")
 	s.new("b")
 	good := strings.TrimSpace(s.git("rev-parse", "HEAD"))
@@ -357,7 +357,10 @@ func TestRecoverWhatTheIndexReveals(t *testing.T) {
 
 	damage := map[string]func(){
 		"requirement deleted": func() { os.RemoveAll(filepath.Join(s.dir, "requirements", a)) },
-		"log cut off":         func() { s.write(repo.RequirementPath(a), before) },
+		"log cut off": func() {
+			s.write(repo.RequirementPath(a), before)
+			s.write(repo.LogPath(a), history)
+		},
 		"index edited": func() {
 			lines := strings.SplitAfter(s.read("shall.index"), "\n")
 			s.write("shall.index", lines[0])

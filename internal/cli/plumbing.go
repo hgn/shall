@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -64,8 +65,12 @@ func (m *mutation) flush() error {
 	// A file that a later operation replaced again is not needed.
 	for p := range m.files {
 		parts := strings.Split(p, "/")
-		if len(parts) == 4 && parts[2] == "attachments" &&
-			!strings.Contains(string(m.files[repo.RequirementPath(parts[1])]), path.Base(p)) {
+		if len(parts) != 4 || parts[2] != "attachments" {
+			continue
+		}
+		hash := []byte(path.Base(p))
+		if !bytes.Contains(m.files[repo.RequirementPath(parts[1])], hash) &&
+			!bytes.Contains(m.files[repo.LogPath(parts[1])], hash) {
 			delete(m.files, p)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -393,8 +394,8 @@ func TestLinks(t *testing.T) {
 	if r := s.json(ExitOK, "check"); len(r.Notices)+len(r.Errors) != 0 {
 		t.Errorf("check: %+v", r)
 	}
-	if got := s.read(repo.RequirementPath(b)); !strings.Contains(got, "target = \""+a+"\"\n") ||
-		!strings.Contains(got, "\"refines "+a+"\",\n") {
+	if got := s.read(repo.RequirementPath(b)) + s.read(repo.LogPath(b)); !strings.Contains(got,
+		"target = \""+a+"\"\n") || !strings.Contains(got, "\"refines "+a+"\",\n") {
 		t.Errorf("file:\n%s", got)
 	}
 	s.fails("is an anchor", "unlink", b, "refines", anchor, "-m", "m")
@@ -558,6 +559,13 @@ func TestSnapshotPartners(t *testing.T) {
 	s.ok("link", a, "refines", g, "-m", "m")
 	s.snapshot("v1")
 	then := s.ok("show", g, "--snapshot", "v1", "--full", "--json")
+	listed := s.ok("list", "--snapshot", "v1", "--full", "--json")
+	stays := func(what string) {
+		t.Helper()
+		if now := s.ok("list", "--snapshot", "v1", "--full", "--json"); now != listed {
+			t.Errorf("%s:\n%s\n%s", what, listed, now)
+		}
+	}
 
 	router.ok("modify", g, "--text", "new goal", "-m", "m")
 	router.ok("modify", other, "--text", "new other goal", "-m", "m")
@@ -568,6 +576,7 @@ func TestSnapshotPartners(t *testing.T) {
 	if now := s.ok("show", g, "--snapshot", "v1", "--full", "--json"); now != then {
 		t.Errorf("partner state:\n%s\n%s", then, now)
 	}
+	stays("partner moved on")
 	// The cause is at the partner, whose own differences are not listed.
 	d := s.diff("v1")
 	if len(d.Changed)+len(d.New)+len(d.Missing) != 0 || !slices.Equal(d.affected(), []string{a}) {
@@ -590,6 +599,7 @@ func TestSnapshotPartners(t *testing.T) {
 	if now := s.ok("show", g, "--snapshot", "v1", "--full", "--json"); now != then {
 		t.Errorf("after remove:\n%s\n%s", then, now)
 	}
+	stays("partner removed")
 	hub := filepath.Join(filepath.Dir(s.dir), "hub.git")
 	s.git("init", "-q", "--bare", hub)
 	s.ok("sync", hub)
@@ -677,7 +687,8 @@ func TestSnapshotTampered(t *testing.T) {
 		}
 		sn := *r.Snapshots[0]
 		sn.Description = "forged"
-		files, err := sn.Seal([]byte(s.read(refs)))
+		files, err := sn.Seal([]byte(s.read(refs)),
+			[]byte(s.read(path.Join("snapshots", dir, "shall.toml"))))
 		if err != nil {
 			t.Fatal(err)
 		}

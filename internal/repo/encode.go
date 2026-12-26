@@ -15,6 +15,11 @@ func RequirementPath(id string) string {
 	return path.Join(RequirementsDir, id, requirementFile)
 }
 
+// LogPath returns the path of log.toml.
+func LogPath(id string) string {
+	return path.Join(RequirementsDir, id, logFile)
+}
+
 // VersionPath returns the path of a file in versions/.
 func VersionPath(id, version string) string {
 	return path.Join(RequirementsDir, id, versionsDir, version+".toml")
@@ -149,36 +154,55 @@ func EncodeRequirement(r *Requirement) []byte {
 		w.kv("type", l.Type)
 		w.kv("target", l.Target)
 	}
-	for _, e := range r.Log {
-		w.WriteString("\n[[log]]\n")
-		w.kv("id", e.ID)
-		w.lines("prev", e.Prev)
-		w.kv("version", e.Version)
-		fmt.Fprintf(&w, "date = %s\n", e.Date.UTC().Format(DateFormat))
-		w.kv("author", e.Author)
-		if e.Agent != "" {
-			w.kv("agent", e.Agent)
-		}
-		w.kv("message", e.Message)
-		if len(e.LinkAdd) > 0 {
-			w.lines("link-add", e.LinkAdd)
-		}
-		if len(e.LinkRemove) > 0 {
-			w.lines("link-remove", e.LinkRemove)
-		}
-		if len(e.Set) > 0 {
-			w.WriteString("\n[log.set]\n")
-			w.keys(without(e.Set), "status", "group", "labels", "rationale")
-			if v, ok := e.Set[attachmentKey]; ok {
-				list := toAttachments(v)
-				if len(list) == 0 {
-					w.kv(attachmentKey, []any{})
-				}
-				w.attachments("log.set."+attachmentKey, list)
+	return []byte(w.String())
+}
+
+// AppendLog returns log.toml with the entries added. The bytes that are there
+// stay as they are.
+func AppendLog(data []byte, entries ...Entry) []byte {
+	var w writer
+	w.Write(data)
+	for _, e := range entries {
+		if w.Len() > 0 {
+			// An editor may have dropped the last line break.
+			if !strings.HasSuffix(w.String(), "\n") {
+				w.WriteString("\n")
 			}
+			w.WriteString("\n")
 		}
+		w.entry(e)
 	}
 	return []byte(w.String())
+}
+
+func (w *writer) entry(e Entry) {
+	w.WriteString("[[entry]]\n")
+	w.kv("id", e.ID)
+	w.lines("prev", e.Prev)
+	w.kv("version", e.Version)
+	fmt.Fprintf(w, "date = %s\n", e.Date.UTC().Format(DateFormat))
+	w.kv("author", e.Author)
+	if e.Agent != "" {
+		w.kv("agent", e.Agent)
+	}
+	w.kv("message", e.Message)
+	if len(e.LinkAdd) > 0 {
+		w.lines("link-add", e.LinkAdd)
+	}
+	if len(e.LinkRemove) > 0 {
+		w.lines("link-remove", e.LinkRemove)
+	}
+	if len(e.Set) > 0 {
+		w.WriteString("\n[entry.set]\n")
+		w.keys(without(e.Set), "status", "group", "labels", "rationale")
+		if v, ok := e.Set[attachmentKey]; ok {
+			list := toAttachments(v)
+			if len(list) == 0 {
+				w.kv(attachmentKey, []any{})
+			}
+			w.attachments("entry.set."+attachmentKey, list)
+		}
+	}
 }
 
 // EncodeConfig renders shall.toml.

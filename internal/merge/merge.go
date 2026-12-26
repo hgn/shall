@@ -84,6 +84,17 @@ func has(req *repo.Requirement, entry string) bool {
 	return slices.ContainsFunc(req.Log, func(e repo.Entry) bool { return e.ID == entry })
 }
 
+// lacking returns the entries of other that req does not have, in their order.
+func lacking(req, other *repo.Requirement) []repo.Entry {
+	var out []repo.Entry
+	for _, e := range other.Log {
+		if !has(req, e.ID) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // Merge combines the two sides. Both have to be valid.
 func Merge(in Input) (*Result, error) {
 	res := &Result{Files: map[string][]byte{}}
@@ -114,8 +125,14 @@ func Merge(in Input) (*Result, error) {
 			} else {
 				take(in.Mine, mine)
 			}
+			// The same entries, which an earlier merge may have put in another order.
+			res.Files[repo.LogPath(id)] = mine.LogData
 		case has(theirs, head(mine)):
 			take(in.Theirs, theirs)
+			// The entries of the own side keep their bytes and place.
+			if !bytes.HasPrefix(theirs.LogData, mine.LogData) {
+				res.Files[repo.LogPath(id)] = repo.AppendLog(mine.LogData, lacking(mine, theirs)...)
+			}
 		case has(mine, head(theirs)):
 			take(in.Mine, mine)
 		default:
@@ -177,11 +194,8 @@ func decide(in Input, files map[string][]byte, id string, d Decision) (
 	if old.Versions == nil {
 		old.Versions = map[string]map[string]any{}
 	}
-	for _, e := range theirs.Log {
-		if !has(mine, e.ID) {
-			old.Log = append(old.Log, e)
-		}
-	}
+	added := lacking(mine, theirs)
+	old.Log = append(old.Log, added...)
 	cur := old.Clone()
 	cur.Status, cur.Group, cur.Labels = chosen.Status, chosen.Group, chosen.Labels
 	cur.Rationale, cur.Attachments, cur.Links = chosen.Rationale, chosen.Attachments, chosen.Links
@@ -216,11 +230,12 @@ func decide(in Input, files map[string][]byte, id string, d Decision) (
 		return nil, fmt.Errorf("hash the log entry: %w", err)
 	}
 	cur.Log = append(cur.Log, entry)
+	cur.LogData = repo.AppendLog(mine.LogData, append(added, entry)...)
 
 	// Every file of both sides stays, and the two contents become old versions.
 	for _, s := range []Side{in.Theirs, in.Mine} {
 		for p, data := range directory(s.Files, id) {
-			if p != repo.RequirementPath(id) {
+			if p != repo.RequirementPath(id) && p != repo.LogPath(id) {
 				files[p] = data
 			}
 		}
@@ -232,6 +247,7 @@ func decide(in Input, files map[string][]byte, id string, d Decision) (
 		}
 	}
 	files[repo.RequirementPath(id)] = repo.EncodeRequirement(cur)
+	files[repo.LogPath(id)] = cur.LogData
 	return cur, nil
 }
 

@@ -8,12 +8,11 @@ import (
 )
 
 // At returns the repository as the snapshot froze it: every requirement it names
-// after replaying its log up to the named entry, and the partners at the
-// commits it names. Declarations are not part of a snapshot, so those of r
-// apply. The findings are the partners that are missing.
+// after replaying its log up to the named entry, the configuration it holds and
+// the partners at the commits named there. The findings are the partners that
+// are missing.
 func (r *Repository) At(s *Snapshot, partners Resolver) (*Repository, []Finding) {
-	out := &Repository{Config: r.Config, Requirements: map[string]*Requirement{}}
-	out.Config.Remotes = s.Remotes
+	out := &Repository{Config: *s.Frozen, Requirements: map[string]*Requirement{}}
 	for _, l := range s.Lines {
 		if req := r.Requirements[l.ID]; req != nil {
 			if then := req.after(l.Entry); then != nil {
@@ -23,9 +22,9 @@ func (r *Repository) At(s *Snapshot, partners Resolver) (*Repository, []Finding)
 	}
 	var external External
 	switch {
-	case len(s.Remotes) == 0:
+	case len(out.Config.Remotes) == 0:
 	case partners == nil:
-		for _, rm := range s.Remotes {
+		for _, rm := range out.Config.Remotes {
 			external.Errors = append(external.Errors, MissingPartner(rm.Name, rm.Commit))
 		}
 	default:
@@ -158,8 +157,9 @@ func SortLinks(links []Link) []Link {
 }
 
 // Differences names everything outside content in which two states of a
-// requirement differ, links included.
-func (c *Config) Differences(a, b *Requirement) []string {
+// requirement differ, links included. Each state comes with the configuration
+// it belongs to, which gives a field that it lacks its default.
+func Differences(ca *Config, a *Requirement, cb *Config, b *Requirement) []string {
 	out := []string{}
 	add := func(name string, differs bool) {
 		if differs {
@@ -177,14 +177,21 @@ func (c *Config) Differences(a, b *Requirement) []string {
 			names[k] = true
 		}
 	}
-	value := func(req *Requirement, name string) any {
+	// A field that no state holds differs only if its default does. One that
+	// only one side declares has no value on the other, and is no change.
+	for name, f := range ca.Fields {
+		if _, both := cb.Fields[name]; both && !f.Content {
+			names[name] = true
+		}
+	}
+	value := func(c *Config, req *Requirement, name string) any {
 		if v, ok := req.Fields[name]; ok {
 			return v
 		}
 		return c.Fields[name].Default
 	}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		add(name, value(a, name) != value(b, name))
+		add(name, value(ca, a, name) != value(cb, b, name))
 	}
 	add("links", !slices.Equal(SortLinks(a.Links), SortLinks(b.Links)))
 	return out

@@ -20,6 +20,7 @@ const (
 	AttributesFile  = ".gitattributes"
 	RequirementsDir = "requirements"
 	requirementFile = "requirement.toml"
+	logFile         = "log.toml"
 	versionsDir     = "versions"
 	SnapshotsDir    = "snapshots"
 	metaFile        = "meta.toml"
@@ -141,6 +142,8 @@ type Requirement struct {
 	Content     map[string]any
 	Links       []Link
 	Log         []Entry
+	// LogData is log.toml as it is. Changes are appended to it, see AppendLog.
+	LogData []byte
 
 	// Versions holds the files in versions/, keyed by file name without suffix.
 	Versions map[string]map[string]any

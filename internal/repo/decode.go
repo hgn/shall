@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
@@ -447,11 +450,28 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 	if !slices.IsSortedFunc(r.Links, compareLinks) {
 		t.fail("links must be sorted by type and target")
 	}
-	for i, em := range t.tables("log", true) {
-		r.Log = append(r.Log, decodeEntry(em, fmt.Sprintf("%s: log entry %d", where, i+1), errs))
-	}
 	t.done()
 	return r
+}
+
+// decodeLog reads log.toml.
+func decodeLog(id string, data []byte, errs *[]string) []Entry {
+	where := LogPath(id)
+	m, ok := parseTOML(data, where, errs)
+	if !ok {
+		return nil
+	}
+	t := newTable(m, where, errs)
+	tables := t.tables("entry", true)
+	if _, ok := m["entry"]; ok && len(tables) == 0 {
+		t.fail("there is no entry")
+	}
+	var log []Entry
+	for i, em := range tables {
+		log = append(log, decodeEntry(em, fmt.Sprintf("%s: log entry %d", where, i+1), errs))
+	}
+	t.done()
+	return log
 }
 
 // directory is what one requirement directory holds. Everything in it depends
@@ -493,11 +513,16 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 		parts := strings.Split(p, "/")
 		switch {
 		case snap[p] == nil:
+			if p == LogPath(id) {
+				continue
+			}
 		case len(parts) == 3 && parts[2] == requirementFile:
 			var errs []string
 			d.req = decodeRequirement(id, snap[p], &errs)
 			report("format", errs)
 			continue
+		case len(parts) == 3 && parts[2] == logFile:
+			continue // see below
 		case len(parts) == 4 && parts[2] == versionsDir && strings.HasSuffix(parts[3], ".toml") &&
 			hashPattern.MatchString(strings.TrimSuffix(parts[3], ".toml")):
 			versions = append(versions, p)
@@ -509,8 +534,20 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 		report("format", []string{p + ": unknown file"})
 	}
 
-	for _, p := range slices.Concat(versions, attachments) {
-		if snap[RequirementPath(id)] == nil {
+	others := slices.Concat(versions, attachments)
+	if data := snap[LogPath(id)]; data != nil {
+		others = append(others, LogPath(id))
+		var errs []string
+		log := decodeLog(id, data, &errs)
+		report("format", errs)
+		if d.req != nil {
+			d.req.Log, d.req.LogData = log, data
+		}
+	} else if snap[RequirementPath(id)] != nil {
+		report("format", []string{LogPath(id) + ": missing or not a regular file"})
+	}
+	if snap[RequirementPath(id)] == nil {
+		for _, p := range others {
 			report("format", []string{p + ": " + requirementFile + " is missing"})
 		}
 	}
@@ -590,21 +627,26 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 	if cache != nil {
 		cache.rotate()
 	}
-	directories := map[string]*directory{}
-	for _, id := range slices.Sorted(maps.Keys(paths)) {
-		var d *directory
-		key := id + " " + keys[id]
-		cached := cache != nil && keys[id] != ""
-		if cached {
-			if d = cache.current[key]; d == nil {
-				d = cache.previous[key]
+	ids := slices.Sorted(maps.Keys(paths))
+	found := make([]*directory, len(ids))
+	var missing []int
+	for i, id := range ids {
+		if cache != nil && keys[id] != "" {
+			key := id + " " + keys[id]
+			if found[i] = cache.current[key]; found[i] == nil {
+				found[i] = cache.previous[key]
 			}
 		}
-		if d == nil {
-			d = decodeDirectory(id, snap, paths[id])
+		if found[i] == nil {
+			missing = append(missing, i)
 		}
-		if cached {
-			cache.current[key] = d
+	}
+	inParallel(missing, func(i int) { found[i] = decodeDirectory(ids[i], snap, paths[ids[i]]) })
+	directories := map[string]*directory{}
+	for i, id := range ids {
+		d := found[i]
+		if cache != nil && keys[id] != "" {
+			cache.current[id+" "+keys[id]] = d
 		}
 		directories[id] = d
 		findings = append(findings, d.decode...)
@@ -613,4 +655,26 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 		}
 	}
 	return repo, findings, directories, nil
+}
+
+// inParallel calls do for every index and returns when all calls have. The
+// calls must not share anything that they write.
+func inParallel(indexes []int, do func(int)) {
+	workers := min(runtime.GOMAXPROCS(0), len(indexes)/16)
+	if workers < 2 {
+		for _, i := range indexes {
+			do(i)
+		}
+		return
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for n := next.Add(1) - 1; n < int64(len(indexes)); n = next.Add(1) - 1 {
+				do(indexes[n])
+			}
+		})
+	}
+	wg.Wait()
 }

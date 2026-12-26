@@ -347,7 +347,7 @@ func (s *session) keepSnapshotPartners(ctx context.Context, commits ...string) {
 			continue
 		}
 		for _, sn := range r.Snapshots {
-			remotes = append(remotes, sn.Remotes...)
+			remotes = append(remotes, sn.Frozen.Remotes...)
 		}
 	}
 	s.store.Keep(ctx, remotes)

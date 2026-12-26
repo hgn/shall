@@ -53,6 +53,7 @@ read:
   diff <snapshot> [<snapshot>]
   snapshot
   check [--history]
+  prime
   outdated [--against <snapshot, commit or branch>] <anchor>... | -
 
 write:
@@ -145,6 +146,7 @@ func init() {
 		"snapshot": {run: runSnapshot, flags: []string{"-m", "--name", "--description"}},
 		"check":    {run: runCheck, flags: []string{"--history"}},
 		"outdated": {run: runOutdated, flags: []string{"--against"}},
+		"prime":    {run: runPrime},
 
 		"plumbing apply":  {run: runApply, flags: []string{"-m"}},
 		"plumbing branch": {run: runBranch, flags: []string{"--worktree"}},

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,23 +12,22 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// snapshotView is a snapshot as output: meta.toml without refs, and the number
-// of requirements.
+// snapshotView is a snapshot as output: meta.toml without refs and config, and
+// the number of requirements.
 type snapshotView struct {
-	ID           string        `json:"id"`
-	Name         string        `json:"name"`
-	Description  string        `json:"description,omitempty"`
-	Date         string        `json:"date"`
-	Author       string        `json:"author"`
-	Agent        string        `json:"agent,omitempty"`
-	Remotes      []repo.Remote `json:"remotes,omitempty"`
-	Requirements int           `json:"requirements"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description,omitempty"`
+	Date         string `json:"date"`
+	Author       string `json:"author"`
+	Agent        string `json:"agent,omitempty"`
+	Requirements int    `json:"requirements"`
 }
 
 func viewSnapshot(s *repo.Snapshot) snapshotView {
 	return snapshotView{ID: s.ID, Name: s.Name, Description: s.Description,
 		Date: s.Date.UTC().Format(repo.DateFormat), Author: s.Author, Agent: s.Agent,
-		Remotes: s.Remotes, Requirements: len(s.Lines)}
+		Requirements: len(s.Lines)}
 }
 
 // namedSnapshot returns the snapshot with this complete name or directory name,
@@ -189,8 +187,8 @@ func (in *invocation) newSnapshot(ctx context.Context) (*result, error) {
 		}
 		refs := m.repo.EncodeRefs()
 		s = &repo.Snapshot{Name: name, Description: description, Date: m.date,
-			Author: m.author, Agent: m.agent, Remotes: m.repo.Config.Remotes}
-		files, err := s.Seal(refs)
+			Author: m.author, Agent: m.agent}
+		files, err := s.Seal(refs, m.snap[repo.ConfigFile])
 		if err != nil {
 			return err
 		}
@@ -271,7 +269,7 @@ func (in *invocation) diffSnapshots(ctx context.Context, now repository, args []
 			line("missing", id, shortText(a))
 		default:
 			from, to := a.Version(), b.Version()
-			fields := now.r.Config.Differences(a, b)
+			fields := repo.Differences(states[0].r.ConfigOf(id), a, states[1].r.ConfigOf(id), b)
 			if from != to || len(fields) > 0 {
 				changed = append(changed, changedView{id, from, to, fields})
 				// The versions of the JSON tell it, text has to say it.
@@ -315,9 +313,3 @@ func (in *invocation) diffSnapshots(ctx context.Context, now repository, args []
 
 // shortText is the start of the text.
 func shortText(req *repo.Requirement) string { return fit(oneLine(req.Text()), 60) }
-
-// declaredOr returns the names declared today together with those the listed
-// state uses: declarations are not part of a snapshot.
-func declaredOr(declared []string, used map[string]bool) []string {
-	return slices.Concat(declared, slices.Collect(maps.Keys(used)))
-}

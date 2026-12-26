@@ -239,8 +239,13 @@ func TestSchemas(t *testing.T) {
 	want := []string{"common", "error"}
 	for _, name := range append(slices.Collect(maps.Keys(commands)), "snapshot new") {
 		file := strings.ReplaceAll(name, " ", "-")
-		want = append(want, file)
-		for _, key := range []string{file, "error " + file} {
+		keys := []string{file, "error " + file}
+		if name == "prime" {
+			keys = keys[1:] // it has no JSON form, so no schema of its own
+		} else {
+			want = append(want, file)
+		}
+		for _, key := range keys {
 			if _, ok := validated.Load(key); !ok {
 				t.Errorf("no output validated: %s", key)
 			}

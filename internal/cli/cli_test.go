@@ -390,7 +390,7 @@ func TestFailedCommitIsRolledBack(t *testing.T) {
 	s.fails("git commit", "attach", a, "mockup.png", "--description", "d", "-m", "m")
 	s.fails("git commit", "new", "--text", "c", "-m", "m")
 	entries, err := os.ReadDir(filepath.Join(s.dir, "requirements", a))
-	if err != nil || len(entries) != 1 {
+	if err != nil || len(entries) != 2 {
 		t.Errorf("leftovers: %v %v", entries, err)
 	}
 }
@@ -557,7 +557,7 @@ func TestTamperedLog(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
 	a, _ := s.new("a")
-	path := repo.RequirementPath(a)
+	path := repo.LogPath(a)
 	s.write(path, strings.Replace(s.read(path), `message = "add"`, `message = "forged"`, 1))
 	r := s.json(ExitFindings, "check")
 	if len(r.Errors) != 1 || r.Errors[0].Code != "log-hash" || r.Errors[0].IDs[0] != a {
@@ -621,6 +621,7 @@ func TestAmbiguousPrefix(t *testing.T) {
 				"rationale": ""}}}
 		r.Log[0].ID, _ = r.Log[0].Hash()
 		s.write(repo.RequirementPath(id), string(repo.EncodeRequirement(r)))
+		s.write(repo.LogPath(id), string(repo.AppendLog(nil, r.Log...)))
 		heads[id] = r.Log[0].ID
 	}
 	s.write(repo.IndexFile, string(repo.EncodeIndex(heads)))
