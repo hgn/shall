@@ -1,7 +1,7 @@
 # Grundlagen: Anforderungen neu gedacht
 
-Ideensammlung vom 2026-12-25. Die Thesen sind Vorschläge von Claude. Verbindlich ist die
-[README.md](README.md) mit den gemeinsam getroffenen Entscheidungen.
+Ideensammlung vom 2026-12-25. Die Thesen sind Vorschläge von Claude. Verbindlich sind
+nur die [Requirements](https://github.com/hgn/shall-requirements).
 Status je These: `vorgeschlagen`, `angenommen`, `überholt`, `verworfen`.
 
 ## Ausgangspunkt

@@ -11,6 +11,9 @@ RULES
 - NEVER guess or invent an ID. Take it from the output of shall.
 - Every change to a requirement needs -m with the reason for it. What changed is
   recorded anyway.
+- This repository is the only source for what has to hold. A new rule, or the answer to an
+  open question, becomes a requirement. Documents, code and tests only refer to it by its
+  anchor and never state rules of their own, or the two drift apart.
 - Set a requirement to active, rejected or retired only if a person decided so.
 - Set the environment variable SHALL_AGENT to your name. The log records it.
 

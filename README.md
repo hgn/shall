@@ -1,7 +1,8 @@
 # Shall: requirements for a world where AI does the building
 
-> **Status: design draft.** This describes what we want to build. The exact rules are in the
-> [specification](spec.md), also a draft. The `shall` tool in this repository is a pilot.
+> **Status: design draft.** This explains the ideas. What exactly has to hold is written only in the
+> [requirements](https://github.com/hgn/shall-requirements), which are managed with `shall`. The
+> `shall` tool in this repository is a pilot.
 
 When AI writes most of the code, and languages like [Rattle](https://github.com/anthropics/rattle)
 can prove that code meets its specification, one question is left: does the specification say what
@@ -610,20 +611,21 @@ an agent can examine that.
 The standard leads. If an implementation differs from it, the standard is right. The project
 consists of:
 
-1. **The specification**, free for any use, with its own version number recorded in each repository.
+1. **The [requirements](https://github.com/hgn/shall-requirements)**, managed with `shall`. They are
+   the standard and the only source for it. If anything else differs from them, it is wrong.
 2. **Test cases** with expected results, so that anyone can check their own implementation, and
    JSON Schemas for the output of every command.
 3. **A pilot** of the command `shall`, a single program written in Go that needs nothing but Git. It
    stays in this repository for the time being and exists to find problems in the standard.
 
-The requirements for the standard are managed with `shall` themselves, in
-[shall-requirements](https://github.com/hgn/shall-requirements).
+Everything in this repository only explains or implements them. The former
+[specification](spec.md) is no longer maintained.
 
 ## Open points
 
 - How author and agent can be overridden
 - Signed log entries for environments that need proof of who made a change
-- Moving a repository to a newer version of the specification
+- Moving a repository to a newer version of the standard
 - Trademark check of the name before publication
 
 ## License

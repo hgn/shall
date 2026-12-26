@@ -1,5 +1,9 @@
 # Shall specification
 
+> **Superseded, do not use.** The only source for what has to hold are the
+> [requirements](https://github.com/hgn/shall-requirements), and they have changed since. This text is
+> no longer maintained. It only stays until the tests of the pilot no longer need its examples.
+
 Version 0.1, draft. Nothing in this document is stable yet.
 
 This document defines the data format of a Shall repository and the behavior of the `shall` command.
