@@ -322,7 +322,9 @@ A `remote` table connects another Shall repository:
 - Partners are read-only and always read at the recorded commit.
 - Partners of partners are included, each at the commit its own repository records.
 - If the same requirement can be reached with different current versions, this is reported as a
-  notice and not resolved. For looking up a link, the partner listed first in `shall.toml` counts.
+  notice and not resolved. For looking up a link, the own repository comes first, then the partners
+  in the order of `shall.toml`, then their partners.
+- A relative `url` is relative to the repository whose `shall.toml` contains it.
 
 ## 7. Checks
 
@@ -478,8 +480,8 @@ the history is cut off, or if the result would still not be sound.
 
 | Command | Result |
 |---|---|
-| `shall show <id or anchor> [--log] [--versions]` | One requirement with its links in both directions |
-| `shall list [--filter <expr>] [--group <group>] [--labels <labels>]` | All matching requirements |
+| `shall show <id or anchor> [--all] [--log] [--versions]` | One requirement with its links in both directions |
+| `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--all]` | All matching requirements |
 | `shall show <id or anchor> --attachment <name>` | The unchanged bytes of one attachment |
 | `shall diff <anchor> <anchor>` | Differences between two versions |
 | `shall check [--history]` | All findings in the whole repository, optionally compared with its history |
@@ -500,7 +502,8 @@ the history is cut off, or if the result would still not be sound.
 - `list` sorts by ID. If several conditions are given, all of them must hold. `--group` includes all
   groups below. `--labels` requires all labels given.
 - `--filter` takes an expression in the Common Expression Language (CEL) that yields a boolean. The
-  variable `req` is the requirement in the form of 8.7, without `links`, `backlinks` and `omitted`.
+  variable `req` is the requirement in the form that `--all` yields in 8.7, without `links`,
+  `backlinks` and `omitted`.
 - Whatever is left out MUST be mentioned, for example the existence of the log or shortened text.
 
 ### 8.4 Outdated anchors
@@ -541,16 +544,18 @@ fails.
 
 1. fetches news from the origin and from all partners,
 2. merges the branch of the same name at the origin into the current one,
-3. checks the result,
+3. checks the result according to section 7 and compares it with the history according to 7.1, from
+   the last common commit on,
 4. sends the current branch to the origin, and creates it there if necessary.
 
 If only one side has changes, no merge commit is created. Otherwise its message starts with the
 value of `-m`, which is only required to decide conflicts with options. Without `-m`, it starts with
-the messages of the decisions, or with `sync` if there were none. If the two sides have no commit in
-common, `shall sync` fails. If the origin has changed again before step 4, `shall sync` starts over.
-It never overwrites anything at the origin and never moves the recorded commit of a partner. If it
-fails or a conflict stays undecided, the current branch stays as it was, and only what was fetched
-is kept. If only step 4 fails, the merge is kept as well, and the next `shall sync` sends it.
+the messages of the decisions, or with `sync` if there were none. If the origin has commits but none
+in common with the current branch, `shall sync` fails. If the origin has changed again before step
+4, `shall sync` starts over. It never overwrites anything at the origin and never moves the recorded
+commit of a partner. If it fails or a conflict stays undecided, the current branch stays as it was,
+and only what was fetched is kept. If only step 4 fails, the merge is kept as well, and the next
+`shall sync` sends it.
 
 **Merging requirements.** A requirement changed on one side only is taken over from that side. A
 requirement changed on both sides is always a conflict, even if the changes concern different
@@ -590,6 +595,17 @@ change to a requirement named in the call, the call ends with this conflict and 
 A decision is a log entry with two predecessors: the head of the current branch first, the head of
 the other side second. The log keeps the entries of both sides.
 
+**Checking what comes in.** If the result is not sound in the sense of 7.1, for example because a
+log was rewritten at the origin, `shall sync` names the requirements and fails. Nothing is taken
+over and nothing is sent. The way out is `shall recover --history` followed by `shall sync` in a
+copy that has the manipulated state. Afterwards the other copies accept the origin again and report
+`history-repaired`. `shall clone` makes the same comparison for the whole history. It reports the
+findings but still succeeds, so that the copy can be used for the repair. `remote-missing` does not
+prevent an exchange, it is only reported.
+
+**Other files.** Files not named in section 2 are merged by Git. If that yields a conflict,
+`shall sync` fails and names them.
+
 **Merging the index.** It is written anew from the merged requirements, so it never causes a
 conflict. A requirement that is listed on either side MUST be present in the result.
 
@@ -607,11 +623,12 @@ there is no origin. The exit code is not affected.
 
 **Rewritten history.** If the newest commit of the branch at the origin does not descend from the
 one fetched before, its history was rewritten. `shall sync` then keeps the earlier state and fails.
-The new state is only accepted with `shall plumbing fetch --accept-rewritten`. If the newest commit
-of a partner does not descend from the recorded one, its earlier state is kept as well, but the
-exchange continues and the partner is reported with the notice `remote-rewritten`. A partner that
-cannot be reached is reported as `remote-unreachable`. `shall remote update` refuses a commit that
-is neither before nor after the recorded one in the history, unless `--accept-rewritten` is given.
+The new state is only accepted with `shall plumbing fetch --accept-rewritten`. For an address that
+is used for the first time, there is no earlier state to compare with. If the newest commit of a
+partner does not descend from the recorded one, its earlier state is kept as well, but the exchange
+continues and the partner is reported with the notice `remote-rewritten`. A partner that cannot be
+reached is reported as `remote-unreachable`. `shall remote update` refuses a commit that is neither
+before nor after the recorded one in the history, unless `--accept-rewritten` is given.
 
 ### 8.6 Plumbing
 
@@ -633,14 +650,19 @@ in daily work. `shall --help` SHOULD mention `shall plumbing` in a single line, 
 with `'` or `"`. Inside double quotes, a backslash escapes `"` and `\`. A quoted word may span
 several lines. Empty lines and lines that start with `#` are ignored. Every operation sees the
 effects of the preceding ones. All operations together make one commit and at most one log entry per
-requirement. They can only refer to IDs that existed before the call.
+requirement. They can only refer to IDs that existed before the call. A link to a version that a
+later operation of the same call replaces is an error.
 
 ### 8.7 Output
 
-The default output is short text for people and agents. Its form is not specified. It shortens IDs
-and hashes to a prefix that is unique at the time of output and has at least four characters.
+The default output is short text for people. Its form is not specified, and neither programs nor AI
+agents should rely on it. Their interface is `--json`. It is never turned on implicitly, not even by
+`SHALL_AGENT`, so the same command always has the same output. Text shortens IDs and hashes to a
+prefix that is unique at the time of output and has at least four characters.
 
-With `--json`, every command writes exactly one JSON object to standard output. IDs, versions and
+With `--json`, every command writes exactly one JSON object to standard output. The directory
+`schema/` of this standard contains a JSON Schema (draft 2020-12) for the output of each command. If
+a schema and this text differ, the text is right. IDs, versions and
 commits are always complete. The object contains the keys for the command and, if there are any,
 `notices`:
 
@@ -662,23 +684,38 @@ commits are always complete. The object contains the keys for the command and, i
 
 `from` is `null` for a new requirement. `commit` is `null` if there was nothing to commit or if
 there are conflicts. `conflicts` is a list of `id`, `mine` and `theirs`, the latter two being
-requirement objects without `backlinks`. It is empty if there are none. All writing forms of
-`group`, `label`, `field` and `remote` add `commit`. An entry in `remotes` additionally contains
-`newest`, the newest commit fetched. An entry in `outdated` contains `anchor`, `results`, and, if
-known, `current` (anchor), `status` and `messages`. An `unknown` anchor is returned as it was given.
+requirement objects as with `--all`, without `backlinks`. It is empty if there are none. All writing
+forms of `group`, `label`, `field` and `remote` add `commit`. An entry in `remotes` additionally
+contains `newest`, the newest commit fetched. An entry in `outdated` contains `anchor`, `results`,
+and, if known, `current` (anchor), `status` and `messages`. An `unknown` anchor is returned as it
+was given.
 
-A **requirement** object contains `id`, `version`, `status`, `group`, `labels`, `rationale`, all
-declared custom fields outside `content`, `content`, and:
+A **requirement** object is short by default, since every key costs an agent part of its context.
+The option `--all` of `show` and `list` adds the rest:
 
-| Key | Meaning |
-|---|---|
-| `attachment` | Attachments outside `content`. In both places each one also has its `size` in bytes, which is not part of the version. |
-| `links` | List of `type`, `target` and `state` (`current` or `unresolved`) |
-| `backlinks` | List of `type`, `source` (ID) and `state` |
-| `log`, `versions` | Only on request. `versions` maps each version to its content. |
-| `omitted` | Names of the keys that were left out |
+| Key | `show` | `list` | Meaning |
+|---|---|---|---|
+| `id`, `version`, `status` | always | always | |
+| `content` | always | always | Complete, including custom fields and binding attachments |
+| `attachment` | always | `--all` | Attachments outside `content` |
+| `links` | always | `--all` | List of `type`, `target` and `state` (`current` or `unresolved`) |
+| `group`, `labels`, `rationale` | `--all` | `--all` | |
+| custom fields outside `content` | `--all` | `--all` | All declared ones |
+| `backlinks` | `--all` | `--all` | List of `type`, `source` (ID) and `state` |
+| `log` | `--log` | never | |
+| `versions` | `--versions` | never | Maps each version to its content |
+| `omitted` | always | always | Names of the keys that were left out |
 
-In `list`, `rationale`, `attachment`, `links`, `backlinks`, `log` and `versions` are left out.
+- `omitted` only names keys that would say something: not those with an empty value, a custom field
+  with its default, or `versions` if there is only one. Whatever is neither present nor named in
+  `omitted` is therefore empty or has its default.
+- Each attachment also has its `size` in bytes, which is not part of the version.
+
+**Attachments have to be looked at.** If the requirement shown by `show` has attachments, the output
+contains a notice with the code `view-attachments`. Its `message` asks to look at them before
+working with the requirement, and names each one and a command that writes it to a file. The command
+does not use `--json`, because image data in Base64 fills the context of an agent without showing it
+the image. The text output contains the same request. This notice is not a finding of section 7.
 
 A **finding** in `errors` or `notices` contains `code`, `message` and `ids`, the list of the
 requirements concerned. Reading commands add `errors` if a requirement they output has any.
@@ -705,8 +742,10 @@ Programs MUST ignore keys they do not know.
 ### 8.9 Changes without `shall`
 
 Changing a repository without `shall` is not supported. `shall init` and `shall clone` SHOULD
-install Git hooks that reject commits and merges made without `shall`. An implementation MUST NOT
-repair an invalid repository silently. The supported way out is `shall recover`.
+install Git hooks that reject commits and merges made without `shall` if they change files named in
+section 2. Existing hooks are kept. Hooks only help against mistakes, since Git can bypass them. An
+implementation MUST NOT repair an invalid repository silently. The supported way out is `shall
+recover`.
 
 ## 9. Conformance
 

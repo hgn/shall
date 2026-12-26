@@ -438,18 +438,36 @@ The log and old versions are only shown on request, and nothing is left out with
 
 ### Output
 
-- **Short text is the default.** People and agents can read it directly, and it costs an agent fewer
-  tokens than JSON.
-- **`--json` works with every command** and is the interface for programs. Its structure is part of
-  the standard.
-- **Only JSON is stable.** The text output may be improved at any time.
+- **Text is for people.** It is short and may be improved at any time.
+- **`--json` is for AI agents and programs.** It works with every command, its structure is part of
+  the standard, and a JSON Schema describes it exactly.
+- **JSON is short by default.** An agent gets what it needs to work with a requirement: ID, version,
+  status, content, attachments and links. Everything else comes with `--all`. The key `omitted`
+  names what was left out, but only if there is something to see.
+- **Images must be looked at.** If a requirement has attachments, the output asks to look at them
+  and names the commands that write them to files. An agent would otherwise easily overlook them.
 - **IDs and hashes are shortened in text and complete in JSON.** A short form can become ambiguous
   over time, so other systems should only store complete anchors.
+
+```
+$ shall show 7c2e --json
+{
+  "current": true,
+  "requirement": {
+    "id": "7c2e...", "version": "d93b...", "status": "active",
+    "content": { "text": "Below 6 °C room temperature the heating turns on." },
+    "attachment": [],
+    "links": [ { "type": "depends-on", "target": "e581...:90be...", "state": "current" } ],
+    "omitted": ["log", "versions"]
+  }
+}
+```
 
 ### Checking
 
 Checking happens by itself. Every write command checks the repository before it commits, and
-`shall sync` checks the result before it sends anything. There are two kinds of findings:
+`shall sync` checks the result before it sends anything. It also refuses news whose logs were
+changed afterwards. There are two kinds of findings:
 
 - **Errors** make the repository invalid, for example a cycle or an unknown label. The command stops
   and changes nothing.
@@ -490,7 +508,8 @@ Shall, the standard, leads and the `shall` tool is its reference implementation.
 standard is right. The project consists of:
 
 1. **The specification**, openly licensed, with its own version number recorded in each repository.
-2. **Test cases** with expected results, so that anyone can check their own implementation.
+2. **Test cases** with expected results, so that anyone can check their own implementation, and
+   JSON Schemas for the output of every command.
 3. **`shall`**, a single program written in Go, without runtime dependencies other than Git.
 
 The project manages its own requirements with `shall`.
