@@ -77,7 +77,7 @@ func TestSnapshotsOfTheCommit(t *testing.T) {
 }
 
 // See ptvmgkwgjvqyjnqp:
-// 0173433e9f69b35c11a6a6281a8ed4dae5887cff17d7e66071787917987244c4.
+// f4de2c77bc68ccd80356e4c42366974259a62a2110966a09f092db4194b2d584.
 func TestBranchOfOriginFetchedByEither(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)

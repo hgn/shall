@@ -60,7 +60,7 @@ func (in *invocation) sessionWithoutAuthor(ctx context.Context, git gitx.Repo) (
 // latest returns the commit of a branch of the origin, whether shall or Git
 // fetched it: the one that descends from the other, else that of shall. See
 // ptvmgkwgjvqyjnqp:
-// 0173433e9f69b35c11a6a6281a8ed4dae5887cff17d7e66071787917987244c4.
+// f4de2c77bc68ccd80356e4c42366974259a62a2110966a09f092db4194b2d584.
 func latest(ctx context.Context, git gitx.Repo, branch string) (string, error) {
 	ours, err := git.Ref(ctx, originRefs+branch)
 	if err != nil {

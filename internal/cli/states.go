@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"slices"
 	"strings"
 
 	"github.com/hgn/shall/internal/gitx"
@@ -97,18 +96,11 @@ func givenCommit(ctx context.Context, git gitx.Repo, id string) (string, error) 
 		"option or argument for branches", id)
 }
 
-// branchCommit resolves the name of a branch: a local one, or one of the origin
-// as fetched last. With origin/ in front only the latter is meant. See
-// ptvmgkwgjvqyjnqp:
-// 0173433e9f69b35c11a6a6281a8ed4dae5887cff17d7e66071787917987244c4.
+// branchCommit resolves the name of a branch: the local one if there is one,
+// else that of the origin as fetched last. With origin/ in front only the latter
+// is meant. See ptvmgkwgjvqyjnqp:
+// f4de2c77bc68ccd80356e4c42366974259a62a2110966a09f092db4194b2d584.
 func branchCommit(ctx context.Context, git gitx.Repo, name string) (string, error) {
-	var commits, lines []string
-	add := func(what, commit string) {
-		if commit != "" {
-			commits = append(commits, commit)
-			lines = append(lines, what+"  "+markCommit(ctx, git, commit))
-		}
-	}
 	// HEAD and expressions such as main@{1} are no names of branches.
 	valid := func(n string) bool {
 		return n != "HEAD" && !strings.Contains(n, "@{") && git.ValidBranch(ctx, n)
@@ -116,24 +108,15 @@ func branchCommit(ctx context.Context, git gitx.Repo, name string) (string, erro
 	short, ofOrigin := strings.CutPrefix(name, "origin/")
 	if !ofOrigin && valid(name) {
 		local, err := git.Ref(ctx, "refs/heads/"+name)
-		if err != nil {
-			return "", err
+		if err != nil || local != "" {
+			return local, err
 		}
-		add("local "+name, local)
 	}
 	if valid(short) {
 		origin, err := latest(ctx, git, short)
-		if err != nil {
-			return "", err
+		if err != nil || origin != "" {
+			return origin, err
 		}
-		add("origin/"+short, origin)
 	}
-	switch {
-	case len(commits) == 0:
-		return "", failf("unknown branch %q", name)
-	case len(slices.Compact(slices.Sorted(slices.Values(commits)))) > 1:
-		return "", failf("ambiguous branch %q, it matches:\n  %s", name,
-			strings.Join(lines, "\n  "))
-	}
-	return commits[0], nil
+	return "", failf("unknown branch %q", name)
 }

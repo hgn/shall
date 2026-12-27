@@ -120,7 +120,7 @@ func TestCommitOnlyByID(t *testing.T) {
 	}
 }
 
-// ptvmgkwgjvqyjnqp:0173433e9f69b35c11a6a6281a8ed4dae5887cff17d7e66071787917987244c4
+// ptvmgkwgjvqyjnqp:f4de2c77bc68ccd80356e4c42366974259a62a2110966a09f092db4194b2d584
 func TestBranchesByName(t *testing.T) {
 	t.Parallel()
 	tm := newTeam(t, func(a *sandbox) { a.new("a") })
@@ -137,9 +137,9 @@ func TestBranchesByName(t *testing.T) {
 	}
 	// The local branch and the one of the origin agree.
 	since(main, sent)
+	// Ahead of the origin, the plain name is the local branch.
 	s.new("b")
-	s.fails("ambiguous branch", "diff", "--since-branch", main)
-	s.fails("origin/"+main+"  ", "diff", "--since-branch", main)
+	since(main, strings.TrimSpace(s.git("rev-parse", "HEAD")))
 	since("origin/"+main, sent)
 	// With origin/ in front a local branch of that name does not count.
 	s.git("update-ref", "refs/heads/origin/"+main, "HEAD")
