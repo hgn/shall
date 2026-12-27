@@ -51,6 +51,8 @@ read:
   show <id> --snapshot <snapshot> [--full]
   list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>]
        [--all] [--full]
+  graph [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>]
+        [--all]       writes an interactive HTML page, redirect it to a file
   diff <anchor> <anchor>
   diff --since-snapshot <snapshot> | --since-commit <commit> | --since-branch <branch>
        [--until-snapshot <snapshot> | --until-commit <commit> | --until-branch <branch>]
@@ -160,6 +162,8 @@ func init() {
 			"--full", "--log", "--versions", "--attachment", "--snapshot"}},
 		"list": {run: runList, flags: []string{
 			"--group", "--labels", "--filter", "--snapshot", "--all", "--full"}},
+		"graph": {run: runGraph, flags: []string{
+			"--group", "--labels", "--filter", "--snapshot", "--all"}},
 		"diff": {run: runDiff, flags: []string{
 			"--since-snapshot", "--since-commit", "--since-branch",
 			"--until-snapshot", "--until-commit", "--until-branch"}},

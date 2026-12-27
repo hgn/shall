@@ -22,32 +22,43 @@ func byGroup(a, b *repo.Requirement) int {
 		strings.Compare(a.ID, b.ID))
 }
 
-func runList(ctx context.Context, in *invocation) (*result, error) {
-	const form = "list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>]" +
-		" [--all] [--full]"
-	if err := in.wantArgs(0, 0, form); err != nil {
-		return nil, err
-	}
+// selection is what the options of list and graph choose.
+type selection struct {
+	r        *repo.Repository
+	errs     []repo.Finding
+	matching []*repo.Requirement // in the order of list
+	// ids names all requirements that the output says something about, for
+	// their errors.
+	ids      []string
+	left     int // ended ones that are left out
+	snapshot bool
+}
+
+// selectRequirements applies --filter, --group, --labels, --snapshot and --all,
+// which mean the same for list and graph, see
+// kqzpjxkwtjhxxwjm:a779c1fdacb168354ec7c5f868de91a065aa5140ab4df74231dd402ca9821707.
+func (in *invocation) selectRequirements(ctx context.Context) (selection, error) {
+	var none selection
 	var where *filter
 	if expression, ok := in.flag("--filter"); ok {
 		var err error
 		if where, err = newFilter(expression); err != nil {
-			return nil, err
+			return none, err
 		}
 	}
 	r, errs, err := in.load(ctx)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	at, atSnapshot := in.flag("--snapshot")
 	if atSnapshot {
 		s, err := findSnapshot(r, at)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
 		then, err := in.at(ctx, repository{r, errs}, s)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
 		r, errs = then.r, then.errs
 	}
@@ -55,7 +66,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	if g, ok := in.flag("--group"); ok {
 		group = strings.Split(g, ":")
 		if !r.Config.HasGroup(group) {
-			return nil, failf("group %q is not declared", g)
+			return none, failf("group %q is not declared", g)
 		}
 	}
 	var labels []string
@@ -63,12 +74,12 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 		for _, label := range strings.Split(l, ",") {
 			label = strings.TrimSpace(label)
 			if !slices.Contains(r.Config.Labels, label) {
-				return nil, failf("label %q is not declared", label)
+				return none, failf("label %q is not declared", label)
 			}
 			// See rvzhhkjyqvnvwpqp:
 			// 25e5dad0276a98b03901e74954d41fa7827d88b14918aabf5388ccc70d8b436f.
 			if slices.Contains(labels, label) {
-				return nil, failf("label %q is given twice", label)
+				return none, failf("label %q is given twice", label)
 			}
 			labels = append(labels, label)
 		}
@@ -89,7 +100,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 		if where != nil {
 			ok, err := where.match(ctx, g, req)
 			if err != nil {
-				return nil, err
+				return none, err
 			}
 			if !ok {
 				continue
@@ -104,18 +115,6 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 	}
 	slices.SortFunc(matching, byGroup)
 
-	res := newResult()
-	list := []map[string]any{}
-	rows := [][]string{{"ID", "STATUS", "GROUP", "LABELS", "MODIFIED", "TEXT"}}
-	for _, req := range matching {
-		list = append(list, requirementObject(r, req, req.Version(), req.Content,
-			shape{list: true, full: in.has("--full"), graph: g}))
-		rows = append(rows, []string{
-			r.ShortAnchor(req.ID, req.Version()), oneLine(req.Status),
-			oneLine(repo.JoinGroup(req.Group)), oneLine(strings.Join(req.Labels, ",")),
-			modified(req, repo.TextDate), oneLine(req.Text()),
-		})
-	}
 	// A requirement that cannot be read at all is left out, which has to be said.
 	for _, f := range errs {
 		for _, id := range f.IDs {
@@ -134,7 +133,36 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 			}
 		}
 	}
-	in.concern(errs, ids...)
+	return selection{r: r, errs: errs, matching: matching, ids: ids, left: left,
+		snapshot: atSnapshot}, nil
+}
+
+func runList(ctx context.Context, in *invocation) (*result, error) {
+	const form = "list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>]" +
+		" [--all] [--full]"
+	if err := in.wantArgs(0, 0, form); err != nil {
+		return nil, err
+	}
+	s, err := in.selectRequirements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r, matching, left, atSnapshot := s.r, s.matching, s.left, s.snapshot
+	in.concern(s.errs, s.ids...)
+	g := newGraph(r)
+
+	res := newResult()
+	list := []map[string]any{}
+	rows := [][]string{{"ID", "STATUS", "GROUP", "LABELS", "MODIFIED", "TEXT"}}
+	for _, req := range matching {
+		list = append(list, requirementObject(r, req, req.Version(), req.Content,
+			shape{list: true, full: in.has("--full"), graph: g}))
+		rows = append(rows, []string{
+			r.ShortAnchor(req.ID, req.Version()), oneLine(req.Status),
+			oneLine(repo.JoinGroup(req.Group)), oneLine(strings.Join(req.Labels, ",")),
+			modified(req, repo.TextDate), oneLine(req.Text()),
+		})
+	}
 	var snapshots [][]string
 	_, filtered := in.flag("--filter")
 	_, grouped := in.flag("--group")

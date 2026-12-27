@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@SCRIPTHASH@'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Requirements</title>
+<style>
+@STYLE@</style>
+</head>
+<body>
+<header>
+<h1>Requirements</h1>
+<span id="sum"></span>
+<input type="search" id="search" placeholder="Search text, ID or label" aria-label="Search text, ID or label">
+<select id="label" aria-label="Label"></select>
+<button id="links" aria-pressed="false">All links</button>
+<button id="fit">Show all</button>
+</header>
+<main>
+<svg id="map" role="img" aria-label="Map of the requirements"><g id="view"></g></svg>
+<p id="empty" hidden>No requirements are selected.</p>
+<div id="key">
+<span>Built on by</span><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="s4"></i>
+<span>&nbsp;0, 1, 3, 10, 30 or more</span>
+<b class="u">builds on</b><b class="d">is built on by</b>
+<span>dashed: draft, struck: rejected or retired, dotted: replaces</span>
+</div>
+<aside id="side" hidden></aside>
+<div id="tip"></div>
+<div id="measure"></div>
+</main>
+<script id="data" type="application/json">@DATA@</script>
+<script>@SCRIPT@</script>
+</body>
+</html>

@@ -465,6 +465,7 @@ building blocks behind that are available as `shall plumbing` for programs and s
 | | `shall diff <anchor> <anchor>`, `shall diff --since-snapshot <snapshot>` | Compare two versions, or everything with an earlier state |
 | | `shall check` | Check the repository |
 | | `shall outdated <anchor>...` | Show which of the given anchors are no longer current |
+| | `shall graph [--filter <expr>] [--group <group>] [--labels <labels>] [--all]` | Write an interactive page of the requirements and their links |
 | | `shall prime` | Explain Shall and the repository to an AI agent |
 | Write | `shall init` | Create a repository |
 | | `shall new --text <text>` | Create a requirement as `draft` |
@@ -610,6 +611,18 @@ longer apply, so they are only shown with `--all`, which also lists the snapshot
 
 `shall show` shows a single requirement. The log and old versions are only shown on request, and the
 output says that they exist.
+
+`shall graph` shows how the requirements are connected. It writes a single HTML file that needs no
+network, with the same options as `shall list`:
+
+```
+$ shall graph > graph.html
+```
+
+The page starts with a map: every requirement is a rectangle in its group, and the darker it is, the
+more requirements build on it. Pointing at one shows its text and highlights what it builds on and
+what builds on it. A click opens the details, and from there the chain, which leads from the goals to
+the requirement and to everything that builds directly on it.
 
 ### Output
 

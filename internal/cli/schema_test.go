@@ -258,8 +258,8 @@ func TestSchemas(t *testing.T) {
 	for _, name := range append(slices.Collect(maps.Keys(commands)), "snapshot new", "term change") {
 		file := strings.ReplaceAll(name, " ", "-")
 		keys := []string{file, "error " + file}
-		if name == "prime" {
-			keys = keys[1:] // it has no JSON form, so no schema of its own
+		if name == "prime" || name == "graph" {
+			keys = keys[1:] // no JSON form, so no schema of their own
 		} else {
 			want = append(want, file)
 		}
