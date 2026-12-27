@@ -51,8 +51,8 @@ read:
   list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>]
        [--all] [--full]
   diff <anchor> <anchor>
-  diff --since-snapshot <snapshot> | --since-commit <commit>
-       [--until-snapshot <snapshot> | --until-commit <commit>]
+  diff --since-snapshot <snapshot> | --since-commit <commit> | --since-branch <branch>
+       [--until-snapshot <snapshot> | --until-commit <commit> | --until-branch <branch>]
   snapshot
   check [--history]
   prime
@@ -148,7 +148,8 @@ func init() {
 		"list": {run: runList, flags: []string{
 			"--group", "--labels", "--filter", "--snapshot", "--all", "--full"}},
 		"diff": {run: runDiff, flags: []string{
-			"--since-snapshot", "--since-commit", "--until-snapshot", "--until-commit"}},
+			"--since-snapshot", "--since-commit", "--since-branch",
+			"--until-snapshot", "--until-commit", "--until-branch"}},
 		"snapshot": {run: runSnapshot, flags: []string{"-m", "--name", "--description"}},
 		"check":    {run: runCheck, flags: []string{"--history"}},
 		"outdated": {run: runOutdated, flags: []string{"--snapshot", "--commit", "--branch"}},
@@ -171,7 +172,7 @@ var options = map[string]bool{
 	"--description": true, "--name": true, "--type": true, "--default": true,
 	"--attachment": true, "--filter": true, "--object-format": true,
 	"--since-snapshot": true, "--since-commit": true, "--until-snapshot": true,
-	"--until-commit": true, "--commit": true, "--branch": true,
+	"--until-commit": true, "--since-branch": true, "--until-branch": true, "--commit": true, "--branch": true,
 	"--snapshot": true,
 	"--mine":     true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
 	"--content": false, "--discard": false, "--dry-run": false, "--history": false, "--log": false, "--versions": false,

@@ -89,6 +89,10 @@ func TestRemote(t *testing.T) {
 		t.Errorf("notices %v", n)
 	}
 	s.fails("was rewritten", "remote", "update", "router")
+	// 6c424574-2fa8-413f-99dd-69c2ebdfe540:78989a239e42ddbf4b3f3a5342e7e7d69de527361eb019b9238c97039bd585bb
+	for _, other := range []string{"HEAD", "main", "master", router.head() + "~1"} {
+		s.fails("unknown commit", "remote", "update", "router", other)
+	}
 	s.fails("neither before nor after", "remote", "update", "router", router.head()[:12])
 	if !strings.Contains(s.read("shall.toml"), head) {
 		t.Error("the recorded commit moved")
@@ -240,7 +244,7 @@ func TestBranchAndMerge(t *testing.T) {
 	if out := s.ok("plumbing", "merge", "side"); !strings.Contains(out, "up to date") {
 		t.Errorf("%q", out)
 	}
-	s.fails("unknown or ambiguous", "plumbing", "merge", "nothing")
+	s.fails("unknown branch", "plumbing", "merge", "nothing")
 	s.fails("not an option", "plumbing", "push", "--mine", a)
 	s.fails("there is no origin", "plumbing", "push")
 	if code, out, _ := s.run("plumbing", "--help"); code != ExitOK ||

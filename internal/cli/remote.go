@@ -207,10 +207,7 @@ func (m *mutation) moveTo(ctx context.Context, r repo.Remote, given []string, ac
 	copy := m.partners.Repo(r.URL)
 	var commit string
 	if len(given) == 1 {
-		if len(given[0]) < 4 {
-			return "", failf("commit %q is too short", given[0])
-		}
-		if commit, err = copy.Resolve(ctx, given[0]); err != nil {
+		if commit, err = givenCommit(ctx, copy, given[0]); err != nil {
 			return "", err
 		}
 	} else {

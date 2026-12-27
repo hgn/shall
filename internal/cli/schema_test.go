@@ -217,7 +217,7 @@ func TestSchemas(t *testing.T) {
 	j(ExitOK, "show", first, "--snapshot", "v1", "--full")
 	j(ExitOK, "diff", "--since-snapshot", "v1")
 	j(ExitOK, "diff", "--since-snapshot", "v1", "--until-snapshot", "v2")
-	j(ExitOK, "diff", "--since-commit", "HEAD")
+	j(ExitOK, "diff", "--since-commit", strings.TrimSpace(a.git("rev-parse", "HEAD")))
 	j(ExitFindings, "outdated", "--snapshot", "v2", first+":ffff")
 	j(ExitFailed, "snapshot", "new", "--name", "v1")
 

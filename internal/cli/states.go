@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/hgn/shall/internal/gitx"
@@ -14,7 +15,7 @@ import (
 // e684e845-bb90-45a7-bc66-35cf8232c90d:
 // de3141aba02857035e9c0343c88ddb24a5907a8eac2744d52b7b180fd2607164.
 type stateRef struct {
-	kind string // "snapshot", "commit" or "branch"
+	kind string // "snapshot", "commit", "branch" or "head"
 	arg  string
 }
 
@@ -53,10 +54,10 @@ func (in *invocation) readState(ctx context.Context, git gitx.Repo, now reposito
 		return then, map[string]string{"snapshot": s.ID}, err
 	case "branch":
 		commit, err = branchCommit(ctx, git, ref.arg)
-	default:
-		if commit, err = git.Resolve(ctx, ref.arg); err != nil {
-			err = failf("unknown or ambiguous commit %q", ref.arg)
-		}
+	case "commit":
+		commit, err = givenCommit(ctx, git, ref.arg)
+	default: // the one that is checked out
+		commit, err = git.Resolve(ctx, "HEAD")
 	}
 	if err != nil {
 		return none, nil, err
@@ -79,26 +80,63 @@ func (in *invocation) readState(ctx context.Context, git gitx.Repo, now reposito
 	return repository{r, errs}, map[string]string{"commit": commit}, err
 }
 
-// branchCommit resolves the name of a local or remote-tracking branch, and
-// nothing else.
+// givenCommit resolves what names a commit on the command line: its ID, which
+// may be shortened.
+func givenCommit(ctx context.Context, git gitx.Repo, id string) (string, error) {
+	commits, err := git.CommitsByID(ctx, id)
+	switch {
+	case err != nil:
+		return "", err
+	case len(commits) == 1:
+		return commits[0], nil
+	case len(commits) > 1:
+		return "", failf("ambiguous commit ID %q, it matches:\n  %s", id,
+			strings.Join(commits, "\n  "))
+	}
+	return "", failf("unknown commit %q, a commit is given by its ID, a branch with the "+
+		"option or argument for branches", id)
+}
+
+// branchCommit resolves the name of a branch: a local one, or one of the origin
+// as fetched last, which may also be written origin/<name>. See
+// 6ab403c0-2b7e-4257-b6d0-82e08889323a:
+// 32a35a8a9d3052d01c2cf42a3ef5a732dbdbd1c1ef4e8acb82b8f4cbcdef70d9.
 func branchCommit(ctx context.Context, git gitx.Repo, name string) (string, error) {
-	var found []string
-	if git.ValidBranch(ctx, name) {
-		for _, prefix := range []string{"refs/heads/", "refs/remotes/"} {
-			id, err := git.Ref(ctx, prefix+name)
+	var commits, lines []string
+	add := func(what, commit string) {
+		if commit != "" {
+			commits = append(commits, commit)
+			lines = append(lines, what+"  "+markCommit(ctx, git, commit))
+		}
+	}
+	// HEAD and expressions such as main@{1} are no names of branches.
+	valid := func(n string) bool {
+		return n != "HEAD" && !strings.Contains(n, "@{") && git.ValidBranch(ctx, n)
+	}
+	if valid(name) {
+		local, err := git.Ref(ctx, "refs/heads/"+name)
+		if err != nil {
+			return "", err
+		}
+		add("local "+name, local)
+		short, _ := strings.CutPrefix(name, "origin/")
+		for _, n := range slices.Compact([]string{name, short}) {
+			if !valid(n) {
+				continue
+			}
+			origin, err := tracked(ctx, git, n)
 			if err != nil {
 				return "", err
 			}
-			if id != "" {
-				found = append(found, id)
-			}
+			add(n+" of the origin", origin)
 		}
 	}
-	switch len(found) {
-	case 0:
+	switch {
+	case len(commits) == 0:
 		return "", failf("unknown branch %q", name)
-	case 1:
-		return found[0], nil
+	case len(slices.Compact(slices.Sorted(slices.Values(commits)))) > 1:
+		return "", failf("ambiguous branch %q, it matches:\n  %s", name,
+			strings.Join(lines, "\n  "))
 	}
-	return "", failf("%q names a local and a remote-tracking branch", name)
+	return commits[0], nil
 }

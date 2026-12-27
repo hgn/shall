@@ -88,7 +88,7 @@ func TestPrimeCommands(t *testing.T) {
 			case "<id>":
 				args[i], ids = ids[0], ids[1:]
 			case "<commit>":
-				args[i] = "HEAD"
+				args[i] = strings.TrimSpace(s.git("rev-parse", "HEAD"))
 			case "<anchor>":
 				args[i] = a + ":" + s.json(ExitOK, "show", a).Requirement["version"].(string)
 			case "...":

@@ -12,8 +12,8 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// 4e9b992a-965a-42f9-b150-2684b3149733:51ae2a2a44770d8fdee106fb8fe476da829bd8b4bae8b88cf2a49db625e064f1
-// 4e5eda69-8d24-4aa4-b224-3d42811777f0:fe4773a6833cf93c27e4b6cd263b490c12717cc94a9f2f083690a27348080103
+// 4e9b992a-965a-42f9-b150-2684b3149733:6bf0d217d23eb77792bf31257449acb8f279329aa70d5268f4126e1ae782ada1
+// 4e5eda69-8d24-4aa4-b224-3d42811777f0:7016e931e0038b890e57a90d0ea75465066b85c95a4041f503aee99408b613e4
 func TestDiffStatesByKind(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -24,6 +24,8 @@ func TestDiffStatesByKind(t *testing.T) {
 	b, _ := s.new("b")
 	second := head()
 	s.ok("modify", a, "--text", "a2", "-m", "m")
+	third := head()
+	s.git("branch", "old", first)
 	id := s.snapshotID()
 
 	for _, c := range []struct {
@@ -35,7 +37,13 @@ func TestDiffStatesByKind(t *testing.T) {
 			[]string{b}, []string{a}},
 		{[]string{"--since-commit", first}, map[string]string{"commit": first}, nil,
 			[]string{b}, []string{a}},
-		{[]string{"--since-commit", "HEAD~2", "--until-commit", second[:8]},
+		{[]string{"--since-branch", "old", "--until-commit", second},
+			map[string]string{"commit": first}, map[string]string{"commit": second},
+			[]string{b}, []string{}},
+		{[]string{"--since-commit", third, "--until-branch", "old"},
+			map[string]string{"commit": third}, map[string]string{"commit": first},
+			[]string{}, []string{a}},
+		{[]string{"--since-commit", first, "--until-commit", second[:8]},
 			map[string]string{"commit": first}, map[string]string{"commit": second},
 			[]string{b}, []string{}},
 		{[]string{"--since-snapshot", "v1", "--until-commit", second},
@@ -56,13 +64,92 @@ func TestDiffStatesByKind(t *testing.T) {
 		args []string
 	}{
 		{"cannot be combined", []string{"--since-snapshot", "v1", "--since-commit", "HEAD"}},
+		{"cannot be combined", []string{"--since-branch", "old", "--since-commit", first}},
 		{"cannot be combined", []string{"--since-snapshot", "v1", "--until-snapshot", "v1",
 			"--until-commit", "HEAD"}},
 		{"usage", []string{"--until-commit", "HEAD"}},
 		{"unknown snapshot", []string{"--since-snapshot", "HEAD"}},
-		{"unknown or ambiguous commit", []string{"--since-commit", "v1"}},
+		{"unknown commit", []string{"--since-commit", "v1"}},
 	} {
 		s.fails(c.want, append([]string{"diff"}, c.args...)...)
+	}
+}
+
+// Without a second state, what is not committed does not count. See
+// 4e9b992a-965a-42f9-b150-2684b3149733:6bf0d217d23eb77792bf31257449acb8f279329aa70d5268f4126e1ae782ada1
+func TestDiffComparesWithTheCheckedOutCommit(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	a, _ := s.new("a")
+	s.ok("snapshot", "new", "--name", "v1")
+	head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+	path := repo.RequirementPath(a)
+	s.write(path, "junk")
+	for _, since := range [][]string{{"--since-commit", head}, {"--since-snapshot", "v1"}} {
+		d := s.diff(since...)
+		if d.To != nil || len(d.New)+len(d.Missing)+len(d.Changed) != 0 {
+			t.Errorf("%q: %+v", since, d)
+		}
+	}
+}
+
+// 6c424574-2fa8-413f-99dd-69c2ebdfe540:78989a239e42ddbf4b3f3a5342e7e7d69de527361eb019b9238c97039bd585bb
+func TestCommitOnlyByID(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	_, anchor := s.new("a")
+	first := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+	s.new("b")
+	head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+	s.git("tag", "-a", "-m", "t", "v1", first)
+	tag := strings.TrimSpace(s.git("rev-parse", "v1"))
+	// A branch whose name looks like the ID of another commit.
+	s.git("branch", first[:8], head)
+
+	s.ok("diff", "--since-commit", first)
+	s.ok("outdated", "--commit", first[:8], anchor)
+	var d diffReply
+	s.decode(&d, "diff", "--since-commit", first[:8])
+	if d.From["commit"] != first {
+		t.Errorf("the ID counts, not the branch: %v", d.From)
+	}
+	for _, other := range []string{"HEAD", "HEAD~1", head + "~1", "v1", tag, "master", "main",
+		first[:3], "0000000", strings.ToUpper(first)} {
+		s.fails("unknown commit", "diff", "--since-commit", other)
+		s.fails("unknown commit", "outdated", "--commit", other, anchor)
+	}
+}
+
+// 6ab403c0-2b7e-4257-b6d0-82e08889323a:32a35a8a9d3052d01c2cf42a3ef5a732dbdbd1c1ef4e8acb82b8f4cbcdef70d9
+func TestBranchesByName(t *testing.T) {
+	t.Parallel()
+	tm := newTeam(t, func(a *sandbox) { a.new("a") })
+	s := tm.a
+	main := s.branch()
+	sent := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+	since := func(name, commit string) {
+		t.Helper()
+		var d diffReply
+		s.decode(&d, "diff", "--since-branch", name)
+		if d.From["commit"] != commit {
+			t.Errorf("%s: %v, want %s", name, d.From, commit)
+		}
+	}
+	// The local branch and the one of the origin agree.
+	since(main, sent)
+	s.new("b")
+	s.fails("ambiguous branch", "diff", "--since-branch", main)
+	s.fails(main+" of the origin", "diff", "--since-branch", main)
+	since("origin/"+main, sent)
+	// A branch that only the origin has.
+	s.git("update-ref", "refs/remotes/origin/theirs", sent)
+	since("theirs", sent)
+	// Neither expressions nor the branches of other remotes are names.
+	s.git("update-ref", "refs/remotes/other/x", sent)
+	for _, name := range []string{"HEAD", "origin/HEAD", main + "~1", main + "@{1}", "@{-1}",
+		"other/x", "x", sent} {
+		s.fails("unknown branch", "diff", "--since-branch", name)
+		s.fails("unknown branch", "plumbing", "merge", name)
 	}
 }
 
@@ -79,7 +166,7 @@ func (s *sandbox) snapshotID() string {
 }
 
 // e684e845-bb90-45a7-bc66-35cf8232c90d:de3141aba02857035e9c0343c88ddb24a5907a8eac2744d52b7b180fd2607164
-// e7716eaa-f48b-4740-9ffb-33038b1503fd:c42c8da53c2c381652faa3e95560f323a820114a14256c2a8db171c9fe0339fc
+// e7716eaa-f48b-4740-9ffb-33038b1503fd:76c7a8c8222bcb1e2f19f8750f08e6821389330a9901519c7878c5e8890a4163
 func TestReferencesAreNeverGuessed(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)

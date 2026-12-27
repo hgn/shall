@@ -225,26 +225,37 @@ type affectedView struct {
 	Links []linkView `json:"links"`
 }
 
-// diffStates compares a state with another one, or with the current one if
-// until is nil. See 4e9b992a-965a-42f9-b150-2684b3149733:
-// 51ae2a2a44770d8fdee106fb8fe476da829bd8b4bae8b88cf2a49db625e064f1.
-func (in *invocation) diffStates(ctx context.Context, now repository, since stateRef,
-	until *stateRef) (*result, error) {
-
+// diffStates compares a state with another one, or with the commit that is
+// checked out if until is nil. See 4e9b992a-965a-42f9-b150-2684b3149733:
+// 6bf0d217d23eb77792bf31257449acb8f279329aa70d5268f4126e1ae782ada1.
+func (in *invocation) diffStates(ctx context.Context, since stateRef, until *stateRef) (
+	*result, error,
+) {
 	git, err := root(ctx, in.env)
 	if err != nil {
 		return nil, err
 	}
-	var states [2]repository
-	var ids [2]map[string]string // stays null for the current state
-	states[1] = now
-	for i, ref := range []*stateRef{&since, until} {
-		if ref == nil {
-			continue
-		}
-		if states[i], ids[i], err = in.readState(ctx, git, now, *ref); err != nil {
+	refs := [2]stateRef{since, {kind: "head"}}
+	if until != nil {
+		refs[1] = *until
+	}
+	// Snapshots are looked up in the commit that is checked out too, so that
+	// what is not committed has no say.
+	var now repository
+	if refs[0].kind == "snapshot" || refs[1].kind == "snapshot" {
+		if now, _, err = in.readState(ctx, git, now, stateRef{kind: "head"}); err != nil {
 			return nil, err
 		}
+	}
+	var states [2]repository
+	var ids [2]map[string]string
+	for i, ref := range refs {
+		if states[i], ids[i], err = in.readState(ctx, git, now, ref); err != nil {
+			return nil, err
+		}
+	}
+	if until == nil {
+		ids[1] = nil // no second state was given
 	}
 	before, after := states[0].r, states[1].r
 

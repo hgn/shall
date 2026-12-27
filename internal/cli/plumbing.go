@@ -295,7 +295,7 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
-	theirs, err := git.Resolve(ctx, in.args[0])
+	theirs, err := branchCommit(ctx, git, in.args[0])
 	if err != nil {
 		return nil, err
 	}

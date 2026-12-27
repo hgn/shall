@@ -240,7 +240,7 @@ func TestThermostat(t *testing.T) {
 		t.Errorf("sensor: %s", got)
 	}
 	s.stdin = frostAnchor + "\n" + sensorAnchor + "\n"
-	if out := s.ok("outdated", "--commit", "HEAD~3", "-"); !strings.Contains(out, "2 of 2") {
+	if out := s.ok("outdated", "--commit", strings.TrimSpace(s.git("rev-parse", "HEAD~3")), "-"); !strings.Contains(out, "2 of 2") {
 		t.Errorf("outdated -: %q", out)
 	}
 	s.git("branch", "old", "HEAD~3")

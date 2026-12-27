@@ -324,12 +324,13 @@ func printEntry(res *result, r *repo.Repository, id string, e repo.Entry) {
 
 func runDiff(ctx context.Context, in *invocation) (*result, error) {
 	const form = "diff <anchor> <anchor> | diff --since-snapshot <snapshot> | " +
-		"--since-commit <commit> [--until-snapshot <snapshot> | --until-commit <commit>]"
-	since, err := in.oneState("--since-snapshot", "--since-commit")
+		"--since-commit <commit> | --since-branch <branch> [--until-snapshot <snapshot> | " +
+		"--until-commit <commit> | --until-branch <branch>]"
+	since, err := in.oneState("--since-snapshot", "--since-commit", "--since-branch")
 	if err != nil {
 		return nil, err
 	}
-	until, err := in.oneState("--until-snapshot", "--until-commit")
+	until, err := in.oneState("--until-snapshot", "--until-commit", "--until-branch")
 	if err != nil {
 		return nil, err
 	}
@@ -337,18 +338,18 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 	switch {
 	case states && len(in.args) > 0:
 		// See e7716eaa-f48b-4740-9ffb-33038b1503fd:
-		// c42c8da53c2c381652faa3e95560f323a820114a14256c2a8db171c9fe0339fc.
+		// 76c7a8c8222bcb1e2f19f8750f08e6821389330a9901519c7878c5e8890a4163.
 		return nil, failf("the arguments of shall diff are anchors, they cannot be " +
 			"combined with --since-... and --until-...")
 	case states && since == nil, !states && len(in.args) != 2:
 		return nil, failf("usage: shall %s", form)
 	}
+	if states {
+		return in.diffStates(ctx, *since, until)
+	}
 	r, errs, err := in.load(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if states {
-		return in.diffStates(ctx, repository{r, errs}, *since, until)
 	}
 	res := newResult()
 	var ids []string
@@ -417,7 +418,7 @@ func hintStates(err error, arg string) error {
 		return err
 	}
 	hinted := &failure{message: err.Error() + "; a snapshot or a commit is given with " +
-		"--since-snapshot or --since-commit"}
+		"--since-snapshot, --since-commit or --since-branch"}
 	var f *failure
 	if errors.As(err, &f) {
 		hinted.errors = f.errors
@@ -563,7 +564,7 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 		return nil, err
 	}
 	if ref == nil {
-		ref = &stateRef{"commit", "HEAD"}
+		ref = &stateRef{kind: "head"}
 	}
 	git, err := root(ctx, in.env)
 	if err != nil {
