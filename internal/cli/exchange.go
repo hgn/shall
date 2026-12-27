@@ -57,7 +57,33 @@ func (in *invocation) sessionWithoutAuthor(ctx context.Context, git gitx.Repo) (
 	return &session{in: in, git: git, store: store}, nil
 }
 
-// tracked returns what was last fetched or sent for a branch of the origin.
+// latest returns the commit of a branch of the origin, whether shall or Git
+// fetched it: the one that descends from the other, else that of shall. See
+// ptvmgkwgjvqyjnqp:
+// 0173433e9f69b35c11a6a6281a8ed4dae5887cff17d7e66071787917987244c4.
+func latest(ctx context.Context, git gitx.Repo, branch string) (string, error) {
+	ours, err := git.Ref(ctx, originRefs+branch)
+	if err != nil {
+		return "", err
+	}
+	theirs, err := git.Ref(ctx, trackingRefs+branch)
+	switch {
+	case err != nil:
+		return "", err
+	case ours == "":
+		return theirs, nil
+	case theirs == "" || theirs == ours:
+		return ours, nil
+	}
+	newer, err := git.IsAncestor(ctx, ours, theirs)
+	if newer {
+		return theirs, err
+	}
+	return ours, err
+}
+
+// tracked returns what shall last fetched or sent for a branch of the origin,
+// and what Git fetched if shall never did.
 func tracked(ctx context.Context, git gitx.Repo, branch string) (string, error) {
 	id, err := git.Ref(ctx, originRefs+branch)
 	if err != nil || id != "" {
@@ -88,7 +114,7 @@ func reminder(ctx context.Context, git gitx.Repo) (*unsent, error) {
 	if err != nil || branch == "" {
 		return nil, err
 	}
-	last, err := tracked(ctx, git, branch)
+	last, err := latest(ctx, git, branch)
 	if err != nil {
 		return nil, err
 	}

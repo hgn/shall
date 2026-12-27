@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -581,14 +582,18 @@ func (in *invocation) loadFiles(ctx context.Context, terms bool) (
 	if err != nil {
 		return nil, nil, err
 	}
-	r, errs, _, err := loadWorktree(ctx, git, terms)
+	r, errs, _, err := loadWorktree(ctx, git, terms, true)
 	if err == nil {
 		in.ids = r.AllIDs()
 	}
 	return r, errs, err
 }
 
-func loadWorktree(ctx context.Context, git gitx.Repo, terms bool) (
+// loadWorktree reads and checks the files. With committed, the snapshots are
+// those of the commit that is checked out, as every command that looks for one
+// has to see them, see xqxxgjxqthgprgxy:
+// 985200e799f8eb03682cb9e27d2c05d2d673f3c3ec361878e7e0d00b11ce7b4f.
+func loadWorktree(ctx context.Context, git gitx.Repo, terms, committed bool) (
 	*repo.Repository, []repo.Finding, []repo.Finding, error,
 ) {
 	store, err := partner.Open(ctx, git)
@@ -603,8 +608,29 @@ func loadWorktree(ctx context.Context, git gitx.Repo, terms bool) (
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if committed {
+		if err := committedSnapshots(ctx, git, snap); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	r, errs, notices, err := repo.Load(snap, store.Resolver(ctx))
 	return r, errs, notices, err
+}
+
+// committedSnapshots replaces the snapshot files of the tree by those of HEAD.
+func committedSnapshots(ctx context.Context, git gitx.Repo, snap repo.Tree) error {
+	maps.DeleteFunc(snap, func(path string, _ []byte) bool {
+		return strings.HasPrefix(path, repo.SnapshotsDir+"/")
+	})
+	if !git.HasCommits(ctx) {
+		return nil
+	}
+	head, err := git.Tree(ctx, "HEAD", repo.SnapshotsDir)
+	if err != nil {
+		return err
+	}
+	maps.Copy(snap, head)
+	return nil
 }
 
 // concern keeps the errors that a reading command has to report: those of the
@@ -622,7 +648,7 @@ func (in *invocation) concern(errs []repo.Finding, ids ...string) {
 // concernTerms is concern for a command that outputs terms. It keeps the errors
 // of the terms that are output and of the damaged ones that hidden accepts,
 // which the command cannot output, see yjvwjkypxzzrnzpq:
-// c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05.
+// b283f042ad8c231684c6632946762cd4b36d584ec40d569370329ff7c6265915.
 func (in *invocation) concernTerms(r *repo.Repository, errs []repo.Finding, output []string,
 	hidden func(term string) bool) {
 

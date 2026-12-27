@@ -153,12 +153,43 @@ func (in *invocation) listTerms(ctx context.Context) (*result, error) {
 		}
 		list = append(list, termObject(s.term, s.partner, false))
 	}
-	in.concernTerms(r, errs, own, func(string) bool { return true })
+	all := func(string) bool { return true }
+	in.concernTerms(r, errs, own, all)
+	in.warnings = append(in.warnings, partnerTermErrors(r, shown, all)...)
 	res := newResult()
 	res.json["terms"] = list
 	res.json["removed"] = removed
 	in.termTable(res, shown)
 	return res, nil
+}
+
+// partnerTermErrors is concernTerms for the terms of partners: the errors of
+// those that are output and of the damaged ones that hidden accepts. See
+// yjvwjkypxzzrnzpq:
+// b283f042ad8c231684c6632946762cd4b36d584ec40d569370329ff7c6265915.
+func partnerTermErrors(r *repo.Repository, shown []shownTerm,
+	hidden func(term string) bool) []repo.Finding {
+
+	var out []repo.Finding
+	for _, g := range r.PartnerTerms {
+		concerns := func(name string) bool {
+			t := repo.FindTerm(g.Terms, name)
+			if t != nil && slices.ContainsFunc(shown, func(s shownTerm) bool {
+				return s.term == t && t.Complete()
+			}) {
+				return true
+			}
+			damaged := t == nil || !t.Sound() || !t.Complete()
+			return damaged && hidden(name)
+		}
+		for _, f := range g.Errors {
+			if len(f.Terms) == 0 || slices.ContainsFunc(f.Terms, concerns) {
+				f.Message = fmt.Sprintf("partner %q: %s", g.Partner, f.Message)
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }
 
 // findTerms returns every match of a name, the own term first.
@@ -192,9 +223,10 @@ func (in *invocation) showTerm(ctx context.Context) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
+	named := func(t string) bool { return repo.Fold(t) == repo.Fold(name) }
 	shown := findTerms(r, name)
 	if len(shown) == 0 {
-		return nil, unknownTerm(name, errs)
+		return nil, unknownTerm(name, append(errs, partnerTermErrors(r, nil, named)...))
 	}
 	res := newResult()
 	list := []map[string]any{}
@@ -225,7 +257,8 @@ func (in *invocation) showTerm(ctx context.Context) (*result, error) {
 			res.printf(": %s\n", oneLine(e.Description))
 		}
 	}
-	in.concernTerms(r, errs, own, func(t string) bool { return repo.Fold(t) == repo.Fold(name) })
+	in.concernTerms(r, errs, own, named)
+	in.warnings = append(in.warnings, partnerTermErrors(r, shown, named)...)
 	res.json["terms"] = list
 	return res, nil
 }

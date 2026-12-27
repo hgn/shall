@@ -101,6 +101,8 @@ func (t *Term) Record(date time.Time, author, agent, message string) {
 type Glossary struct {
 	Partner string
 	Terms   []*Term // ordered by their lowercase form
+	// Errors are those of the term files of the partner.
+	Errors []Finding
 }
 
 // Fold is the form in which terms and abbreviations are compared, see

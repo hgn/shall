@@ -11,7 +11,7 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// yjvwjkypxzzrnzpq:c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05
+// yjvwjkypxzzrnzpq:b283f042ad8c231684c6632946762cd4b36d584ec40d569370329ff7c6265915
 func TestDamagedRequirementIsNotSilentlyMissing(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -30,7 +30,7 @@ func TestDamagedRequirementIsNotSilentlyMissing(t *testing.T) {
 	}
 }
 
-// yjvwjkypxzzrnzpq:c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05
+// yjvwjkypxzzrnzpq:b283f042ad8c231684c6632946762cd4b36d584ec40d569370329ff7c6265915
 func TestDamagedTermsAreReported(t *testing.T) {
 	t.Parallel()
 	for name, harm := range map[string]func(*sandbox){
@@ -108,8 +108,10 @@ func TestHooksAreRenewed(t *testing.T) {
 		"new":     {"new", "--text", "a", "-m", "m"},
 		"nothing": {"label", "add", "x"},
 		"term":    {"term", "add", "w", "--description", "d", "-m", "m"},
-		"init":    {"init"},
-		"branch":  {"plumbing", "branch", "other"},
+		// See rjvkpwzpzzrrvvvy:
+		// ba9871ed7cc888a4c5a75331e99081063f9c6435ba9234ed7be2968756cb5b85.
+		"init":   {"init"},
+		"branch": {"plumbing", "branch", "other"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

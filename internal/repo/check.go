@@ -117,6 +117,7 @@ func (r *Repository) reportedMissing(index []Finding,
 	directories map[string]*directory) map[string]bool {
 
 	out := map[string]bool{}
+	maps.Copy(out, r.renamed)
 	for _, f := range index {
 		for _, id := range f.IDs {
 			if directories[id] == nil {
@@ -376,7 +377,9 @@ func (r *Repository) checkLinks(req *Requirement, directories map[string]*direct
 	for _, l := range req.Links {
 		// An unknown target may well exist at a partner that is missing.
 		// A target that is there but cannot be read is reported for itself.
-		if r.Lookup(l.Target) == nil && !r.incomplete && directories[l.Target] == nil {
+		if r.Lookup(l.Target) == nil && !r.incomplete && directories[l.Target] == nil &&
+			!r.renamed[l.Target] {
+
 			out = append(out, finding("link-target", fmt.Sprintf(
 				"%s: the target %s does not exist", l.Type, r.ShortID(l.Target)), req.ID))
 		}

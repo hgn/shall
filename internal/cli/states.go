@@ -100,7 +100,7 @@ func givenCommit(ctx context.Context, git gitx.Repo, id string) (string, error) 
 // branchCommit resolves the name of a branch: a local one, or one of the origin
 // as fetched last. With origin/ in front only the latter is meant. See
 // ptvmgkwgjvqyjnqp:
-// 3007bd4267695387b04379479bd7ad4f42ae8ef72953e8c6e7fe4251444ac7fc.
+// 0173433e9f69b35c11a6a6281a8ed4dae5887cff17d7e66071787917987244c4.
 func branchCommit(ctx context.Context, git gitx.Repo, name string) (string, error) {
 	var commits, lines []string
 	add := func(what, commit string) {
@@ -122,7 +122,7 @@ func branchCommit(ctx context.Context, git gitx.Repo, name string) (string, erro
 		add("local "+name, local)
 	}
 	if valid(short) {
-		origin, err := tracked(ctx, git, short)
+		origin, err := latest(ctx, git, short)
 		if err != nil {
 			return "", err
 		}

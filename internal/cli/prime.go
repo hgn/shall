@@ -34,7 +34,7 @@ func runPrime(ctx context.Context, in *invocation) (*result, error) {
 		return res, nil
 	}
 	res.printf("THIS REPOSITORY\n")
-	r, errs, _, err := loadWorktree(ctx, git, true)
+	r, errs, _, err := loadWorktree(ctx, git, true, true)
 	// A partner that has not been fetched does not stop any work.
 	if stop, _ := blocking(errs); err != nil || len(stop) > 0 {
 		res.printf("  The repository is invalid, run shall check --json to see why.\n")

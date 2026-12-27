@@ -32,6 +32,8 @@ type Store struct {
 	dir  string // where the copies are
 	base string // what relative URLs of the own configuration are relative to
 	read map[string]*repo.Repository
+	// termErrs are the errors of the terms of what was read.
+	termErrs map[string][]repo.Finding
 	// SkipTerms leaves the terms of the partners out. It has to be set before
 	// the first read.
 	SkipTerms bool
@@ -50,7 +52,8 @@ func Open(ctx context.Context, git gitx.Repo) (*Store, error) {
 		base = filepath.Dir(common)
 	}
 	return &Store{dir: filepath.Join(common, "shall", "partners"), base: base,
-		read: map[string]*repo.Repository{}}, nil
+		read:     map[string]*repo.Repository{},
+		termErrs: map[string][]repo.Finding{}}, nil
 }
 
 // location resolves a relative path against the repository that names it, never
@@ -264,13 +267,19 @@ func (s *Store) at(ctx context.Context, at, commit string) *repo.Repository {
 		return nil
 	}
 	// The errors of a partner are its own business, what can be read is used.
-	r, _, err := repo.Validate(snap, nil, nil, func(*repo.Config) repo.External {
+	// Only those of terms are kept, shall term has to tell of them.
+	r, errs, err := repo.Validate(snap, nil, nil, func(*repo.Config) repo.External {
 		return repo.External{}
 	})
 	if err != nil {
 		return nil
 	}
 	s.read[key] = r
+	for _, f := range errs {
+		if len(f.Terms) > 0 || strings.HasPrefix(f.Message, repo.TermsDir+"/") {
+			s.termErrs[key] = append(s.termErrs[key], f)
+		}
+	}
 	return r
 }
 
@@ -317,9 +326,10 @@ func (s *Store) Resolver(ctx context.Context) repo.Resolver {
 			}
 			// See wkshxvtwvxmvjxsx:
 			// 81df482d6d0a77890488c216ba82f220d1e22eb346c03e6d692798a8df6d55bd.
-			if !listed[at] && len(r.Terms) > 0 {
+			errs := s.termErrs[at+" "+next.Commit]
+			if !listed[at] && (len(r.Terms) > 0 || len(errs) > 0) {
 				out.Terms = append(out.Terms,
-					repo.Glossary{Partner: next.Name, Terms: r.SortedTerms()})
+					repo.Glossary{Partner: next.Name, Terms: r.SortedTerms(), Errors: errs})
 			}
 			listed[at] = true
 			for _, child := range r.Config.Remotes {

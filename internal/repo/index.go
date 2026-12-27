@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"slices"
@@ -46,6 +47,10 @@ func (r *Repository) checkIndex(snap Tree, directories map[string]*directory) []
 	lines := strings.SplitAfter(string(data), "\n")
 	for i, line := range lines[:len(lines)-1] {
 		id, entry, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+		// A line for a directory whose name is no ID follows from that name.
+		if r.badDirs[id] != nil {
+			continue
+		}
 		if !ok || !idPattern.MatchString(id) || !hashPattern.MatchString(entry) {
 			if !malformed {
 				add("", "%s: line %d is not \"<id> <entry id>\"", IndexFile, i+1)
@@ -62,7 +67,14 @@ func (r *Repository) checkIndex(snap Tree, directories map[string]*directory) []
 		switch head := heads[id]; {
 		case snap[RequirementPath(id)] == nil:
 			// With the directory there, the missing file is reported.
-			if d == nil {
+			switch {
+			case d != nil:
+			case r.inBadDir(snap, entry):
+				if r.renamed == nil {
+					r.renamed = map[string]bool{}
+				}
+				r.renamed[id] = true
+			default:
 				add(id, "%s lists %s, which does not exist", IndexFile, r.ShortID(id))
 			}
 		case head != "" && head != entry && !broken(d) && !logDamaged(d.local):
@@ -85,4 +97,17 @@ func (r *Repository) checkIndex(snap Tree, directories map[string]*directory) []
 		}
 	}
 	return out
+}
+
+// inBadDir reports whether the log of a directory whose name is no ID holds the
+// entry, so that the requirement was not lost but its directory renamed.
+func (r *Repository) inBadDir(snap Tree, entry string) bool {
+	for _, files := range r.badDirs {
+		for _, p := range files {
+			if strings.HasSuffix(p, "/"+logFile) && bytes.Contains(snap[p], []byte(entry)) {
+				return true
+			}
+		}
+	}
+	return false
 }

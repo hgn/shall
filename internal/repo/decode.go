@@ -686,6 +686,20 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 			paths[parts[1]] = append(paths[parts[1]], p)
 			continue
 		}
+		// The name of the directory is the one cause of what is wrong with its
+		// files, see mngysqshypmtzvpg:
+		// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
+		if len(parts) > 2 && parts[0] == RequirementsDir {
+			if repo.badDirs == nil {
+				repo.badDirs = map[string][]string{}
+			}
+			if repo.badDirs[parts[1]] == nil {
+				findings = append(findings, finding("format", RequirementsDir+"/"+parts[1]+
+					": the name of the directory is not the ID of a requirement"))
+			}
+			repo.badDirs[parts[1]] = append(repo.badDirs[parts[1]], p)
+			continue
+		}
 		findings = append(findings, finding("format", p+": unknown file"))
 	}
 

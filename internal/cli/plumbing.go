@@ -223,6 +223,12 @@ func runBranch(ctx context.Context, in *invocation) (*result, error) {
 		if !git.ValidBranch(ctx, name) {
 			return nil, failf("%q is not a valid branch name", name)
 		}
+		// See xptskngzxmppmhyy:
+		// a76a85baa061016a4aff9ff2b6d0e9ac1cebdf123f184fbc6efe32132c00395b.
+		if strings.HasPrefix(name, "origin/") {
+			return nil, failf("a branch cannot be named %q, origin/ in front means the branch "+
+				"of the origin", name)
+		}
 		git, unlock, err := in.open(ctx)
 		if err != nil {
 			return nil, err

@@ -1048,6 +1048,8 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 			if err := sameFormat(outer); err != nil {
 				return nil, err
 			}
+			// See rjvkpwzpzzrrvvvy:
+			// ba9871ed7cc888a4c5a75331e99081063f9c6435ba9234ed7be2968756cb5b85.
 			in.renewHooks(ctx, outer)
 			fmt.Fprintln(in.env.Stderr, "shall: already a Shall repository, nothing to change")
 			return res, nil

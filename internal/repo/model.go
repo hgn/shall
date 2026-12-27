@@ -237,6 +237,10 @@ type Repository struct {
 	PartnerTerms []Glossary
 	// Misnamed holds the terms of files whose name does not match them.
 	Misnamed []string
+	// badDirs holds the files of the requirement directories whose name is no
+	// ID, renamed the requirements that the index misses because of them.
+	badDirs map[string][]string
+	renamed map[string]bool
 	// Snapshots are those that can be read, the newest first.
 	Snapshots []*Snapshot
 	// incomplete is set if a partner is missing, so that an unknown link target

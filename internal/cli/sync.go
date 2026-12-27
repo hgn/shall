@@ -288,7 +288,9 @@ func (d *deciding) namedTerms(res *merge.Result, p *plan) (map[string]bool, erro
 	return out, nil
 }
 
-// mergeMessage is the message of the merge commit.
+// mergeMessage is the message of the merge commit, see
+// ptjrhvztzjxtrynx:
+// 7497891a1dc848b5b8df2b7165d0555239592b7292d8b90b26ccacc80a31a67e.
 func (d *deciding) mergeMessage(decisions decided, otherwise string) string {
 	if d.message != "" {
 		return d.message
