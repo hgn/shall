@@ -392,7 +392,9 @@ func decodeSnapshots(snap Tree, keys map[string]string, cache *Cache) *snapshotS
 }
 
 // checkRefs reports snapshots that name something that is not there.
-func (r *Repository) checkRefs(set *snapshotSet, directories map[string]*directory) []Finding {
+func (r *Repository) checkRefs(set *snapshotSet, directories map[string]*directory,
+	gone map[string]bool) []Finding {
+
 	var out []Finding
 	for _, id := range slices.Sorted(maps.Keys(set.refs)) {
 		report := func(w wanted, format string, args ...any) {
@@ -405,7 +407,7 @@ func (r *Repository) checkRefs(set *snapshotSet, directories map[string]*directo
 		req := r.Requirements[id]
 		if req == nil {
 			// A requirement that cannot be read is reported for itself.
-			if directories[id] == nil {
+			if directories[id] == nil && !gone[id] {
 				report(set.refs[id][0], "the requirement %s does not exist", MarkID(id, r.AllIDs()))
 			}
 			continue

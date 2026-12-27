@@ -385,6 +385,12 @@ func Run(ctx context.Context, env Env, args []string) int {
 	if err != nil {
 		return report(env, asJSON, err, in.ids)
 	}
+	// Only after success, a command that fails changes nothing.
+	if in.writes() {
+		if git, err := root(ctx, env); err == nil {
+			in.renewHooks(context.WithoutCancel(ctx), git)
+		}
+	}
 
 	if len(in.warnings) > 0 {
 		res.json["errors"] = in.warnings
@@ -609,11 +615,18 @@ func (in *invocation) concern(errs []repo.Finding, ids ...string) {
 	}
 }
 
-// concernTerms is concern for a command that outputs terms.
-func (in *invocation) concernTerms(errs []repo.Finding, terms []string) {
+// concernTerms is concern for a command that outputs terms. It keeps the errors
+// of the terms that are output and of the damaged ones that hidden accepts,
+// which the command cannot output, see e2bc23e6-dff8-45f6-b764-80ccca76c3e6:
+// c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05.
+func (in *invocation) concernTerms(r *repo.Repository, errs []repo.Finding, output []string,
+	hidden func(term string) bool) {
+
 	for _, f := range errs {
 		if len(f.IDs) == 0 && len(f.Terms) == 0 || slices.ContainsFunc(f.Terms, func(t string) bool {
-			return slices.Contains(terms, t)
+			own := r.Terms[repo.Fold(t)]
+			damaged := own == nil || !own.Sound()
+			return slices.Contains(output, t) || damaged && hidden(t)
 		}) {
 			in.warnings = append(in.warnings, f)
 		}

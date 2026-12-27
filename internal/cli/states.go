@@ -98,9 +98,9 @@ func givenCommit(ctx context.Context, git gitx.Repo, id string) (string, error) 
 }
 
 // branchCommit resolves the name of a branch: a local one, or one of the origin
-// as fetched last, which may also be written origin/<name>. See
+// as fetched last. With origin/ in front only the latter is meant. See
 // 6ab403c0-2b7e-4257-b6d0-82e08889323a:
-// 32a35a8a9d3052d01c2cf42a3ef5a732dbdbd1c1ef4e8acb82b8f4cbcdef70d9.
+// 3007bd4267695387b04379479bd7ad4f42ae8ef72953e8c6e7fe4251444ac7fc.
 func branchCommit(ctx context.Context, git gitx.Repo, name string) (string, error) {
 	var commits, lines []string
 	add := func(what, commit string) {
@@ -113,23 +113,20 @@ func branchCommit(ctx context.Context, git gitx.Repo, name string) (string, erro
 	valid := func(n string) bool {
 		return n != "HEAD" && !strings.Contains(n, "@{") && git.ValidBranch(ctx, n)
 	}
-	if valid(name) {
+	short, ofOrigin := strings.CutPrefix(name, "origin/")
+	if !ofOrigin && valid(name) {
 		local, err := git.Ref(ctx, "refs/heads/"+name)
 		if err != nil {
 			return "", err
 		}
 		add("local "+name, local)
-		short, _ := strings.CutPrefix(name, "origin/")
-		for _, n := range slices.Compact([]string{name, short}) {
-			if !valid(n) {
-				continue
-			}
-			origin, err := tracked(ctx, git, n)
-			if err != nil {
-				return "", err
-			}
-			add(n+" of the origin", origin)
+	}
+	if valid(short) {
+		origin, err := tracked(ctx, git, short)
+		if err != nil {
+			return "", err
 		}
+		add("origin/"+short, origin)
 	}
 	switch {
 	case len(commits) == 0:

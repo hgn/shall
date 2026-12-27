@@ -64,9 +64,9 @@ func (s *sandbox) logMessages(name string) []string {
 }
 
 // Anchors: aa173218-0360-480c-9cdf-af7e5fa4ffb6:
-// 733e1a73a3e55df7ea8c8f79f5d2f2374b9659f14b8593aa2d4cc48087c8f59d
+// d1f781534ddecd21dca9eaf5175887b40ad8e53c41a2bc1362df5a92abed2a21
 // 6fc103c9-db48-4e55-b82d-9320b6b71a06:
-// ab992b31fab6d1569a39a29104fc36b22632e36a1498947997a289f1da348f33
+// 5d2ce2f6d8a1461df7a0ba7a88c525e15b21067fe74d7fc38445992480d3577c
 func TestTermMerge(t *testing.T) {
 	t.Parallel()
 	tm := newTeam(t, func(s *sandbox) { s.addTerm("Unit", "base") })

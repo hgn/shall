@@ -124,6 +124,16 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 			}
 		}
 	}
+	// So is one that the filters may only drop because of the damage, see
+	// e2bc23e6-dff8-45f6-b764-80ccca76c3e6:
+	// c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05.
+	for _, f := range errs {
+		for _, id := range f.IDs {
+			if f.Code == "format" && strings.HasPrefix(f.Message, repo.RequirementPath(id)) {
+				ids = append(ids, id)
+			}
+		}
+	}
 	in.concern(errs, ids...)
 	var snapshots [][]string
 	_, filtered := in.flag("--filter")

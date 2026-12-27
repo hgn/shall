@@ -46,8 +46,15 @@ func TestMain(m *testing.M) {
 	for _, k := range []string{"GIT_EDITOR", "VISUAL", "EDITOR", "SHALL_AGENT"} {
 		os.Unsetenv(k)
 	}
-	home, err := os.MkdirTemp("", "shall-test-home-")
+	// Everything temporary goes below one directory, also the files that a
+	// failing dialog keeps.
+	tmp, err := os.MkdirTemp("", "shall-test-")
 	if err != nil {
+		panic(err)
+	}
+	os.Setenv("TMPDIR", tmp)
+	home := filepath.Join(tmp, "home")
+	if err := os.Mkdir(home, 0o777); err != nil {
 		panic(err)
 	}
 	for k, v := range map[string]string{
@@ -61,7 +68,7 @@ func TestMain(m *testing.M) {
 		os.Setenv(k, v)
 	}
 	code := m.Run()
-	os.RemoveAll(home)
+	os.RemoveAll(tmp)
 	os.Exit(code)
 }
 

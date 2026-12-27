@@ -120,7 +120,7 @@ func TestCommitOnlyByID(t *testing.T) {
 	}
 }
 
-// 6ab403c0-2b7e-4257-b6d0-82e08889323a:32a35a8a9d3052d01c2cf42a3ef5a732dbdbd1c1ef4e8acb82b8f4cbcdef70d9
+// 6ab403c0-2b7e-4257-b6d0-82e08889323a:3007bd4267695387b04379479bd7ad4f42ae8ef72953e8c6e7fe4251444ac7fc
 func TestBranchesByName(t *testing.T) {
 	t.Parallel()
 	tm := newTeam(t, func(a *sandbox) { a.new("a") })
@@ -139,7 +139,10 @@ func TestBranchesByName(t *testing.T) {
 	since(main, sent)
 	s.new("b")
 	s.fails("ambiguous branch", "diff", "--since-branch", main)
-	s.fails(main+" of the origin", "diff", "--since-branch", main)
+	s.fails("origin/"+main+"  ", "diff", "--since-branch", main)
+	since("origin/"+main, sent)
+	// With origin/ in front a local branch of that name does not count.
+	s.git("update-ref", "refs/heads/origin/"+main, "HEAD")
 	since("origin/"+main, sent)
 	// A branch that only the origin has.
 	s.git("update-ref", "refs/remotes/origin/theirs", sent)

@@ -694,6 +694,9 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 	}
 	for _, file := range decodeTerms(snap, terms, keys, cache) {
 		findings = append(findings, file.findings...)
+		if file.misnamed != "" {
+			repo.Misnamed = append(repo.Misnamed, file.misnamed)
+		}
 		if file.term != nil {
 			repo.Terms[Fold(file.term.Term)] = file.term
 		}

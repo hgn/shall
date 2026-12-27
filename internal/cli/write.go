@@ -1028,6 +1028,7 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 			if err := sameFormat(outer); err != nil {
 				return nil, err
 			}
+			in.renewHooks(ctx, outer)
 			fmt.Fprintln(in.env.Stderr, "shall: already a Shall repository, nothing to change")
 			return res, nil
 		case !errors.Is(err, fs.ErrNotExist):
@@ -1158,6 +1159,33 @@ func extendAttributes(path string) ([]byte, error) {
 		data = append(data, '\n')
 	}
 	return append(data, repo.AttributesLine+"\n"...), nil
+}
+
+// writes reports whether the command line is that of a write command in an
+// existing repository, see 54a3da1e-1c14-4bd9-8eb3-f896f488cb7a:
+// 2b9b92045784cbcbe2be1e85026bfb1d3182aefb5cdb93f58499969fedc112d5.
+// init names its repository itself, see runInit.
+func (in *invocation) writes() bool {
+	switch in.name {
+	case "new", "modify", "link", "unlink", "attach", "detach", "sync",
+		"plumbing apply", "plumbing merge", "plumbing push":
+		return true
+	case "recover":
+		return !in.has("--dry-run")
+	case "plumbing branch":
+		return len(in.args) > 0
+	case "group", "label", "field", "remote", "term", "snapshot":
+		return len(in.args) > 0 &&
+			slices.Contains([]string{"add", "remove", "modify", "update", "new"}, in.args[0])
+	}
+	return false
+}
+
+// renewHooks is a safety net like installHooks.
+func (in *invocation) renewHooks(ctx context.Context, git gitx.Repo) {
+	if err := git.RenewHooks(ctx); err != nil {
+		fmt.Fprintln(in.env.Stderr, "shall:", err)
+	}
 }
 
 // installHooks is a safety net, so that a failure is not one of the command.

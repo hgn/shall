@@ -56,6 +56,8 @@ type state struct {
 	// terms names the files in terms/, the value is set for one that is there
 	// but cannot be read.
 	terms map[string]bool
+	// unreadSnapshots names the snapshot directories that cannot be read.
+	unreadSnapshots map[string]bool
 }
 
 // Commit is the verdict on one commit.
@@ -99,6 +101,8 @@ type walker struct {
 	entries map[string][]uint32
 	numbers map[string]uint32
 	ids     []string // by number, of log entries and of snapshots
+	// dirs holds the directory a snapshot was first seen in, by its ID.
+	dirs map[string]string
 }
 
 type entry struct{ mode, name, id string }
@@ -113,6 +117,7 @@ func Walk(objects Objects, head string, partners repo.Resolver,
 		objects: objects, partners: partners, cache: repo.NewCache(), blobs: map[string][]byte{},
 		trees: map[string][]entry{}, states: map[string]*state{},
 		entries: map[string][]uint32{}, numbers: map[string]uint32{},
+		dirs: map[string]string{},
 	}
 	h := &History{Commits: map[string]*Commit{}, walker: w}
 	type raw struct {
@@ -272,7 +277,10 @@ func (w *walker) lost(sound []*Commit, s *state) []Lost {
 					found[id] = &Lost{ID: id, Missing: !present}
 				}
 				if id == snapshotsKey {
-					dir, _, _ := strings.Cut(w.ids[e], " ")
+					dir := w.dirs[w.ids[e]]
+					if s.unreadSnapshots[dir] {
+						continue
+					}
 					*found[id] = Lost{Snapshots: append(found[id].Snapshots, dir)}
 					continue
 				}
@@ -401,7 +409,7 @@ func (w *walker) state(tree string) (*state, error) {
 	w.oldBlobs, w.blobs = w.blobs, map[string][]byte{}
 	w.oldTrees, w.trees = w.trees, map[string][]entry{}
 	s := &state{keys: map[string]string{}, unread: map[string]bool{},
-		terms: map[string]bool{}}
+		terms: map[string]bool{}, unreadSnapshots: map[string]bool{}}
 	snap := repo.Tree{}
 	keys := map[string]string{}
 	for _, e := range files {
@@ -473,11 +481,25 @@ func (w *walker) state(tree string) (*state, error) {
 			}
 		}
 		w.readTerms(s, snap, r)
+		for p := range snap {
+			if rest, ok := strings.CutPrefix(p, repo.SnapshotsDir+"/"); ok {
+				dir, _, _ := strings.Cut(rest, "/")
+				s.unreadSnapshots[dir] = true
+			}
+		}
+		// A snapshot is known by its ID, so that one in a directory with another
+		// name is not missing. That name is an error of its own.
+		for _, sn := range r.Snapshots {
+			delete(s.unreadSnapshots, sn.Dir)
+			if _, known := w.dirs[sn.ID]; !known {
+				w.dirs[sn.ID] = sn.Dir
+			}
+		}
 		if key := s.keys[snapshotsKey]; key != "" {
 			if _, known := w.entries[key]; !known {
 				ids := make([]string, len(r.Snapshots))
 				for i, sn := range r.Snapshots {
-					ids[i] = sn.Dir + " " + sn.ID
+					ids[i] = sn.ID
 				}
 				w.entries[key] = w.number(ids)
 			}
@@ -501,6 +523,10 @@ func (w *walker) readTerms(s *state, snap repo.Tree, r *repo.Repository) {
 		if _, read := s.terms[p]; !read && strings.HasPrefix(p, repo.TermsDir+"/") {
 			s.terms[p] = true
 		}
+	}
+	// A renamed file is still there, its name is an error of its own.
+	for _, name := range r.Misnamed {
+		s.terms[repo.TermPath(name)] = true
 	}
 	if key := s.keys[termsKey]; key != "" {
 		if _, known := w.entries[key]; !known {

@@ -131,6 +131,9 @@ func (in *invocation) listTerms(ctx context.Context) (*result, error) {
 	removed := 0
 	add := func(partner string, terms []*repo.Term) {
 		for _, t := range terms {
+			if !t.Complete() {
+				continue // damaged, which is reported
+			}
 			if !t.Active() && !in.has("--all") {
 				removed++
 				continue
@@ -150,7 +153,7 @@ func (in *invocation) listTerms(ctx context.Context) (*result, error) {
 		}
 		list = append(list, termObject(s.term, s.partner, false))
 	}
-	in.concernTerms(errs, own)
+	in.concernTerms(r, errs, own, func(string) bool { return true })
 	res := newResult()
 	res.json["terms"] = list
 	res.json["removed"] = removed
@@ -201,8 +204,11 @@ func (in *invocation) showTerm(ctx context.Context) (*result, error) {
 		if s.partner == "" {
 			own = append(own, t.Term)
 		}
+		if !t.Complete() {
+			continue // damaged, which is reported
+		}
 		list = append(list, termObject(t, s.partner, in.has("--log")))
-		if i > 0 {
+		if i > 0 && len(list) > 1 {
 			res.printf("\n")
 		}
 		printTerm(res, s)
@@ -219,7 +225,7 @@ func (in *invocation) showTerm(ctx context.Context) (*result, error) {
 			res.printf(": %s\n", oneLine(e.Description))
 		}
 	}
-	in.concernTerms(errs, own)
+	in.concernTerms(r, errs, own, func(t string) bool { return repo.Fold(t) == repo.Fold(name) })
 	res.json["terms"] = list
 	return res, nil
 }

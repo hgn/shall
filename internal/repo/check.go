@@ -86,7 +86,9 @@ func check(snap Tree, keys map[string]string, cache *Cache, partners Resolver) (
 	errs = append(errs, external.Errors...)
 	errs = append(errs, r.checkConfig()...)
 	errs = append(errs, checkAttributes(snap)...)
-	errs = append(errs, r.checkIndex(snap, directories)...)
+	index := r.checkIndex(snap, directories)
+	errs = append(errs, index...)
+	gone := r.reportedMissing(index, directories)
 	for _, id := range r.IDs() {
 		if broken(directories[id]) {
 			continue
@@ -103,8 +105,34 @@ func check(snap Tree, keys map[string]string, cache *Cache, partners Resolver) (
 	snapshots := decodeSnapshots(snap, keys, cache)
 	r.Snapshots = snapshots.list
 	errs = append(errs, snapshots.findings...)
-	errs = append(errs, r.checkRefs(snapshots, directories)...)
+	errs = append(errs, r.checkRefs(snapshots, directories, gone)...)
 	return r, errs, directories, external, nil
+}
+
+// reportedMissing returns the requirements that are not there and that the
+// index or a link says so about. What else follows from that is not reported,
+// see 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
+func (r *Repository) reportedMissing(index []Finding,
+	directories map[string]*directory) map[string]bool {
+
+	out := map[string]bool{}
+	for _, f := range index {
+		for _, id := range f.IDs {
+			if directories[id] == nil {
+				out[id] = true
+			}
+		}
+	}
+	for _, req := range r.Requirements {
+		for _, l := range req.Links {
+			// The same condition as in checkLinks.
+			if r.Lookup(l.Target) == nil && !r.incomplete && directories[l.Target] == nil {
+				out[l.Target] = true
+			}
+		}
+	}
+	return out
 }
 
 // MissingPartner is the finding for a partner that has not been fetched.
@@ -143,7 +171,11 @@ func (r *Repository) checkDeclared(req *Requirement) []Finding {
 			out = append(out, finding(code, msg, req.ID))
 		}
 	}
-	if len(req.Group) > 0 && !r.Config.HasGroup(req.Group) {
+	// A missing parent of a declared group is reported for the configuration.
+	missingParent := slices.ContainsFunc(r.Config.Groups, func(g []string) bool {
+		return len(g) > 1 && slices.Equal(g[:len(g)-1], req.Group)
+	})
+	if len(req.Group) > 0 && !r.Config.HasGroup(req.Group) && !missingParent {
 		add("undeclared", fmt.Sprintf("group %q is not declared", JoinGroup(req.Group)))
 	}
 	for _, l := range req.Labels {

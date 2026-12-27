@@ -232,7 +232,28 @@ func TestOneFindingPerCause(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			[]string{"snapshot-hash"}, []string{"history", "snapshot-hash"},
+			[]string{"snapshot-hash"}, []string{"snapshot-hash"},
+		},
+		// The snapshot names it too, which only follows from that.
+		"requirement directory removed": {
+			func() {
+				if err := os.RemoveAll(filepath.Join(s.dir, repo.RequirementsDir, a)); err != nil {
+					t.Fatal(err)
+				}
+			},
+			[]string{"index", "link-target"}, []string{"history", "index", "link-target"},
+		},
+		"only the snapshot misses a requirement": {
+			func() {
+				for _, id := range []string{a, b} {
+					if err := os.RemoveAll(filepath.Join(s.dir, repo.RequirementsDir, id)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				s.write(repo.IndexFile, "")
+			},
+			[]string{"snapshot-ref", "snapshot-ref"},
+			[]string{"history", "history", "snapshot-ref", "snapshot-ref"},
 		},
 	}
 	codes := func(errs []repo.Finding) (out []string) {
@@ -263,6 +284,8 @@ func TestUndeclaredParentIsFormat(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
 	s.ok("group", "add", "gui:left")
+	// A requirement in the missing group adds nothing.
+	s.new("a", "--group", "gui")
 	s.write(repo.ConfigFile, strings.Replace(s.read(repo.ConfigFile), `["gui"], `, "", 1))
 	r := s.json(ExitFindings, "check")
 	if len(r.Errors) != 1 || r.Errors[0].Code != "format" {

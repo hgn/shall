@@ -75,6 +75,12 @@ func (t *Term) Modified() time.Time {
 // Sound reports whether the file has no errors of its own.
 func (t *Term) Sound() bool { return !t.damaged }
 
+// Complete reports whether the term has all that its output needs.
+func (t *Term) Complete() bool {
+	return (t.Status == TermActive || t.Status == TermRemoved) && t.Description != "" &&
+		len(t.Log) > 0
+}
+
 // Active reports whether the term is in use.
 func (t *Term) Active() bool { return t.Status == TermActive }
 
@@ -240,6 +246,7 @@ func TermFinding(code, message string, terms ...string) Finding {
 // bytes only, which makes it safe to cache.
 type termFile struct {
 	term     *Term // nil if it cannot be read
+	misnamed string
 	findings []Finding
 }
 
@@ -302,6 +309,8 @@ func decodeTerm(path string, data []byte) *termFile {
 	}
 	if named {
 		out.term = term
+	} else {
+		out.misnamed = term.Term
 	}
 	return out
 }
