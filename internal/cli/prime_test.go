@@ -87,6 +87,8 @@ func TestPrimeCommands(t *testing.T) {
 			switch arg {
 			case "<id>":
 				args[i], ids = ids[0], ids[1:]
+			case "<commit>":
+				args[i] = "HEAD"
 			case "<anchor>":
 				args[i] = a + ":" + s.json(ExitOK, "show", a).Requirement["version"].(string)
 			case "...":

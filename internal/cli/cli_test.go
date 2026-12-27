@@ -120,7 +120,7 @@ type reply struct {
 	Requirement map[string]any        `json:"requirement"`
 	Outdated    []outdatedView        `json:"outdated"`
 	Current     any                   `json:"current"`
-	Compared    string                `json:"compared-with"`
+	Compared    map[string]string     `json:"compared-with"`
 	Fields      map[string]repo.Field `json:"fields"`
 	Attachment  map[string]any        `json:"attachment"`
 	Restored    string                `json:"restored"`
@@ -227,7 +227,7 @@ func TestThermostat(t *testing.T) {
 
 	s.ok("modify", sensor, "--status", "retired", "-m", "gone")
 	r = s.json(ExitFindings, "outdated", frostAnchor, sensorAnchor[:45])
-	if len(r.Outdated) != 2 || r.Current != 0.0 || len(r.Compared) != 40 /* sha1 */ {
+	if len(r.Outdated) != 2 || r.Current != 0.0 || len(r.Compared["commit"]) != 40 /* sha1 */ {
 		t.Fatalf("outdated: %+v", r)
 	}
 	if got := strings.Join(r.Outdated[0].Results, ","); got != "changed" {
@@ -240,11 +240,11 @@ func TestThermostat(t *testing.T) {
 		t.Errorf("sensor: %s", got)
 	}
 	s.stdin = frostAnchor + "\n" + sensorAnchor + "\n"
-	if out := s.ok("outdated", "--against", "HEAD~3", "-"); !strings.Contains(out, "2 of 2") {
+	if out := s.ok("outdated", "--commit", "HEAD~3", "-"); !strings.Contains(out, "2 of 2") {
 		t.Errorf("outdated -: %q", out)
 	}
 	s.git("branch", "old", "HEAD~3")
-	r = s.json(ExitFindings, "outdated", "--against", "old", "ffffffff:ffff")
+	r = s.json(ExitFindings, "outdated", "--branch", "old", "ffffffff:ffff")
 	if got := r.Outdated[0]; got.Results[0] != "unknown" || got.Anchor != "ffffffff:ffff" {
 		t.Errorf("unknown: %+v", got)
 	}
@@ -780,11 +780,11 @@ func TestObjectFormats(t *testing.T) {
 			s.ok("attach", a, "p.png", "--content", "--description", "d", "-m", "m")
 			head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
 			r := s.json(ExitFindings, "outdated", anchor)
-			if r.Compared != head || len(head) != length {
+			if r.Compared["commit"] != head || len(head) != length {
 				t.Errorf("compared with %q", r.Compared)
 			}
 			before := strings.TrimSpace(s.git("rev-parse", "HEAD~1"))
-			s.ok("outdated", "--against", before[:8], anchor)
+			s.ok("outdated", "--commit", before[:8], anchor)
 
 			if err := os.RemoveAll(filepath.Join(s.dir, "requirements", a)); err != nil {
 				t.Fatal(err)

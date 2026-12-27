@@ -83,7 +83,7 @@ func TestSnapshotFrozenConfig(t *testing.T) {
 	// Each side of a comparison has its own defaults. What only one side
 	// declares is a change only with a value, another default is one.
 	s.ok("modify", b, "--x-later", "set", "-m", "m")
-	d := s.diff("v1")
+	d := s.diff("--since-snapshot", "v1")
 	got := map[string]string{}
 	for _, c := range d.Changed {
 		got[c.ID] = strings.Join(c.Fields, ",")

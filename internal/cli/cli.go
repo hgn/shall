@@ -51,11 +51,13 @@ read:
   list [--filter <expr>] [--group <group>] [--labels <labels>] [--snapshot <snapshot>]
        [--all] [--full]
   diff <anchor> <anchor>
-  diff <snapshot> [<snapshot>]
+  diff --since-snapshot <snapshot> | --since-commit <commit>
+       [--until-snapshot <snapshot> | --until-commit <commit>]
   snapshot
   check [--history]
   prime
-  outdated [--against <snapshot, commit or branch>] <anchor>... | -
+  outdated [--snapshot <snapshot> | --commit <commit> | --branch <branch>]
+           <anchor>... | -
 
 write:
   init [<directory>] [--object-format sha1|sha256]
@@ -145,10 +147,11 @@ func init() {
 			"--full", "--log", "--versions", "--attachment", "--snapshot"}},
 		"list": {run: runList, flags: []string{
 			"--group", "--labels", "--filter", "--snapshot", "--all", "--full"}},
-		"diff":     {run: runDiff},
+		"diff": {run: runDiff, flags: []string{
+			"--since-snapshot", "--since-commit", "--until-snapshot", "--until-commit"}},
 		"snapshot": {run: runSnapshot, flags: []string{"-m", "--name", "--description"}},
 		"check":    {run: runCheck, flags: []string{"--history"}},
-		"outdated": {run: runOutdated, flags: []string{"--against"}},
+		"outdated": {run: runOutdated, flags: []string{"--snapshot", "--commit", "--branch"}},
 		"prime":    {run: runPrime},
 
 		"plumbing apply":  {run: runApply, flags: []string{"-m"}},
@@ -166,7 +169,9 @@ var options = map[string]bool{
 	"-m": true, "--text": true, "--formal": true, "--formal-language": true,
 	"--status": true, "--group": true, "--labels": true, "--rationale": true,
 	"--description": true, "--name": true, "--type": true, "--default": true,
-	"--attachment": true, "--filter": true, "--against": true, "--object-format": true,
+	"--attachment": true, "--filter": true, "--object-format": true,
+	"--since-snapshot": true, "--since-commit": true, "--until-snapshot": true,
+	"--until-commit": true, "--commit": true, "--branch": true,
 	"--snapshot": true,
 	"--mine":     true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
 	"--content": false, "--discard": false, "--dry-run": false, "--history": false, "--log": false, "--versions": false,
@@ -272,6 +277,9 @@ func parse(env Env, args []string) (in *invocation, err error) {
 				takesValue, ok = true, true
 			}
 			switch {
+			case name == "--against":
+				fail(failf("unknown option %q, use --snapshot, --commit or --branch", name))
+				continue
 			case !ok:
 				fail(failf("unknown option %q", name))
 				continue

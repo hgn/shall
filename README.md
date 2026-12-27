@@ -317,7 +317,7 @@ snapshot is never changed, and there can be any number of them.
 Comparing with a snapshot shows what has to be looked at, for example before the next release:
 
 ```
-$ shall diff release-1.0
+$ shall diff --since-snapshot release-1.0
 changed   738f51c2  (content)  The sensor is accurate to 2 °C.
 affected  37e4c5ad  depends-on 738f51c2
 ```
@@ -325,29 +325,56 @@ affected  37e4c5ad  depends-on 738f51c2
 `affected` are requirements that have not changed themselves, but refine a changed one or depend on
 it.
 
-### Detecting changes from outside
+### Finding outdated requirements
 
-A system that builds on requirements, for example one that manages tests or evidence, records the
-anchor each of its items was made for, such as `3f9a:70c1`. Whether that anchor is still current
-depends only on what it is compared with:
-
-| Question | Compare with |
-|---|---|
-| Does everything match our fixed state? | a snapshot, or the recorded commit |
-| Has anything changed since? | the latest state, for example `main` |
-
-The system passes its anchors to `shall` and gets back those that need attention:
+A requirement changes, but the code and the tests that were made for it do not notice. So whatever
+builds on a requirement records its anchor, the ID together with the version, for example in a
+comment of the test:
 
 ```
-$ shall outdated --against main 3f9a:70c1 b210:9e4f 77d1:02bc
+// Checks 3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864:70c1ca606f4b...
+```
+
+`shall outdated` takes such anchors and returns those that need attention:
+
+```
+$ shall outdated 3f9a:70c1 b210:9e4f 77d1:02bc
 3f9a:70c1  changed  -> 0d6e  "User tests: input feels sluggish above 60 ms."
 77d1:02bc  ended  retired
 1 of 3 current, not listed
 ```
 
-An anchor needs attention in exactly two cases: the content has a newer version, or the requirement
-is `rejected` or `retired`. A `draft` is fine, since tests may be written before it becomes
-`active`. Changes to group, labels, `rationale` or links do not affect it.
+| Result | Meaning | What to do |
+|---|---|---|
+| `changed` | The content is different now. The reasons come from the log. | Look at code and test again, then record the new anchor |
+| `ended` | The requirement was rejected or retired | Decide whether code and test are still needed |
+| `unknown` | The requirement or the version does not exist in this state | Correct the anchor |
+
+The new anchor is recorded last, after code and test were looked at. Whoever only replaces the
+anchor makes everything look current without having checked anything.
+
+**Which state counts** depends on the question:
+
+| Question | Compare with |
+|---|---|
+| Does everything match the state we build? | `--snapshot release-1.0`, or `--commit` with the recorded commit |
+| Has anything changed since? | `--branch main` |
+| Does it match what is checked out? | no option |
+
+**Why the anchor contains the version and not the name of a snapshot.** A project often builds one
+particular snapshot. It records that once, for the whole project, and not in every test. The version
+only changes if the content of this requirement does. If five of 500 requirements are different in
+the next snapshot, exactly their tests are reported. With the name of the snapshot in the anchor,
+every test would have to be edited, and nobody would see which five matter.
+
+`shall outdated` only knows the anchors it is given, so it does not report requirements that nothing
+has been built for yet. `shall list --snapshot release-1.0` returns all that apply, and the test
+system compares them with its anchors. `shall diff` shows everything that changed between two
+states, no matter who uses it.
+
+A valid anchor needs attention in exactly two cases: the content has a different version now, or the
+requirement is `rejected` or `retired`. A `draft` is fine, since tests may be written before it
+becomes `active`. Changes to group, labels, `rationale` or links do not affect it.
 
 - The old anchor stays usable. `shall show 3f9a:70c1` still shows the content it stands for.
 - The reason for the change comes along, which often settles whether a test has to be adapted.
@@ -391,7 +418,7 @@ building blocks behind that are available as `shall plumbing` for programs and s
 |---|---|---|
 | Read | `shall show <id>` | Show a requirement, on request with `--log` or `--versions` |
 | | `shall list [--filter <expr>] [--group <group>] [--labels <labels>] [--all]` | Find requirements |
-| | `shall diff <anchor> <anchor>`, `shall diff <snapshot>` | Compare two versions, or everything with a snapshot |
+| | `shall diff <anchor> <anchor>`, `shall diff --since-snapshot <snapshot>` | Compare two versions, or everything with an earlier state |
 | | `shall check` | Check the repository |
 | | `shall outdated <anchor>...` | Show which of the given anchors are no longer current |
 | | `shall prime` | Explain Shall and the repository to an AI agent |

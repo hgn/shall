@@ -61,7 +61,8 @@ shall group add gui --json, shall label add llr --json. Use the existing ones if
 SNAPSHOTS freeze everything under a name, for example for a release.
   shall snapshot new --name release-1.0 --json
   shall list --snapshot release-1.0 --json
-  shall diff release-1.0 --json          what changed since, and what is affected
+  shall diff --since-snapshot release-1.0 --json    what changed since, and what is affected
+  shall diff --since-commit <commit> --json         the same without a snapshot
 
 EXCHANGE with other copies, when your work is complete:
   shall sync --json

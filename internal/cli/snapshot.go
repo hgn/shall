@@ -225,23 +225,26 @@ type affectedView struct {
 	Links []linkView `json:"links"`
 }
 
-// diffSnapshots compares a snapshot with a later one, or with the current state
-// if args names only one.
-func (in *invocation) diffSnapshots(ctx context.Context, now repository, args []string) (
-	*result, error,
-) {
+// diffStates compares a state with another one, or with the current one if
+// until is nil. See 4e9b992a-965a-42f9-b150-2684b3149733:
+// 51ae2a2a44770d8fdee106fb8fe476da829bd8b4bae8b88cf2a49db625e064f1.
+func (in *invocation) diffStates(ctx context.Context, now repository, since stateRef,
+	until *stateRef) (*result, error) {
+
+	git, err := root(ctx, in.env)
+	if err != nil {
+		return nil, err
+	}
 	var states [2]repository
-	var ids [2]any
+	var ids [2]map[string]string // stays null for the current state
 	states[1] = now
-	for i, arg := range args {
-		s, err := findSnapshot(now.r, arg)
-		if err != nil {
+	for i, ref := range []*stateRef{&since, until} {
+		if ref == nil {
+			continue
+		}
+		if states[i], ids[i], err = in.readState(ctx, git, now, *ref); err != nil {
 			return nil, err
 		}
-		if states[i], err = in.at(ctx, now, s); err != nil {
-			return nil, err
-		}
-		ids[i] = s.ID
 	}
 	before, after := states[0].r, states[1].r
 

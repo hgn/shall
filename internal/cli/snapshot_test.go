@@ -17,11 +17,11 @@ import (
 )
 
 type diffReply struct {
-	From     *string       `json:"from"`
-	To       *string       `json:"to"`
-	New      []string      `json:"new"`
-	Missing  []string      `json:"missing"`
-	Changed  []changedView `json:"changed"`
+	From     map[string]string `json:"from"`
+	To       map[string]string `json:"to"`
+	New      []string          `json:"new"`
+	Missing  []string          `json:"missing"`
+	Changed  []changedView     `json:"changed"`
 	Affected []struct {
 		ID    string     `json:"id"`
 		Links []linkView `json:"links"`
@@ -103,7 +103,7 @@ func TestSnapshotStays(t *testing.T) {
 			{"show", b, "--snapshot", "v1", "--full"},
 			{"show", c, "--snapshot", "v1"},
 			{"show", a, "--snapshot", "v1", "--attachment", "one"},
-			{"diff", "v0", "v1"},
+			{"diff", "--since-snapshot", "v0", "--until-snapshot", "v1"},
 		} {
 			out.WriteString(s.ok(append(args, "--json")...))
 			out.WriteString(s.ok(args...))
@@ -153,7 +153,7 @@ func TestSnapshotStays(t *testing.T) {
 		t.Errorf("attachments: %+v", r.Notices)
 	}
 
-	diff := s.diff("v1")
+	diff := s.diff("--since-snapshot", "v1")
 	if diff.To != nil || diff.From == nil || !slices.Equal(diff.New, []string{d}) ||
 		len(diff.Missing) != 0 || !slices.Equal(diff.changed(), sorted(a, b, c)) {
 		t.Fatalf("diff: %+v", diff)
@@ -171,13 +171,13 @@ func TestSnapshotStays(t *testing.T) {
 			t.Errorf("versions of %s: %+v", change.ID[:4], change)
 		}
 	}
-	if d := s.diff("v0", "v1"); !slices.Equal(d.changed(), []string{b}) || len(d.affected()) != 0 {
+	if d := s.diff("--since-snapshot", "v0", "--until-snapshot", "v1"); !slices.Equal(d.changed(), []string{b}) || len(d.affected()) != 0 {
 		t.Errorf("v0 v1: %+v", d)
 	}
-	if out := s.ok("diff", "v1", "v1"); out != "no differences\n" {
+	if out := s.ok("diff", "--since-snapshot", "v1", "--until-snapshot", "v1"); out != "no differences\n" {
 		t.Errorf("same: %q", out)
 	}
-	if d := s.diff("v1", "v0"); d.To == nil || len(d.New)+len(d.Missing) != 0 {
+	if d := s.diff("--since-snapshot", "v1", "--until-snapshot", "v0"); d.To == nil || len(d.New)+len(d.Missing) != 0 {
 		t.Errorf("v1 v0: %+v", d)
 	}
 }
@@ -226,7 +226,7 @@ func TestSnapshotReplayMerge(t *testing.T) {
 		strings.Contains(merged, x) || strings.Contains(merged, "main") {
 		t.Errorf("merged: %s", merged)
 	}
-	if d := s.diff("merged"); len(d.Changed)+len(d.New)+len(d.Missing) != 0 {
+	if d := s.diff("--since-snapshot", "merged"); len(d.Changed)+len(d.New)+len(d.Missing) != 0 {
 		t.Errorf("merged and now: %+v", d)
 	}
 	s.ok("check")
@@ -263,12 +263,12 @@ func TestAffected(t *testing.T) {
 	want("status", affected(s.json(ExitOK, "modify", a, "--status", "active", "-m", "m")))
 	// Direct, not transitive, and not what only replaces it.
 	want("text", affected(s.json(ExitOK, "modify", a, "--text", "a2", "-m", "m")), b)
-	d := s.diff("v1")
+	d := s.diff("--since-snapshot", "v1")
 	want("diff", d.affected(), b)
 	if len(d.Affected) != 1 || d.Affected[0].Links[0] != (linkView{"refines", a}) {
 		t.Errorf("links: %+v", d.Affected)
 	}
-	out := s.ok("diff", "v1")
+	out := s.ok("diff", "--since-snapshot", "v1")
 	for _, line := range []string{"changed   " + a[:8] + "  (content, status)  a2\n",
 		"affected  " + b[:8] + "  refines " + a[:8] + "\n"} {
 		if !strings.Contains(out, line) {
@@ -280,7 +280,7 @@ func TestAffected(t *testing.T) {
 	s.stdin = "modify " + a + " --text a3\nmodify " + b + " --text b2\n"
 	want("apply", affected(s.json(ExitOK, "plumbing", "apply", "-m", "m")), c)
 	s.stdin = ""
-	d = s.diff("v1")
+	d = s.diff("--since-snapshot", "v1")
 	want("changed and not affected", d.affected(), c)
 
 	want("retired", affected(s.json(ExitOK, "modify", b, "--status", "retired", "-m", "m")), c)
@@ -297,11 +297,11 @@ func TestAffected(t *testing.T) {
 		s.ok("modify", b, "--status", status, "-m", "m")
 		want(status+" dependent", affected(s.json(ExitOK, "modify", a, "--text", status, "-m", "m")))
 		// Not b any more, but what depends on b, which ended.
-		want(status+" in diff", s.diff("v2").affected(), c)
+		want(status+" in diff", s.diff("--since-snapshot", "v2").affected(), c)
 	}
 	s.snapshot("v3")
 	s.ok("modify", b, "--status", "active", "-m", "m")
-	want("active in the second state", s.diff("v3", "v2").affected(), b)
+	want("active in the second state", s.diff("--since-snapshot", "v3", "--until-snapshot", "v2").affected(), b)
 }
 
 func TestDiffText(t *testing.T) {
@@ -315,37 +315,14 @@ func TestDiffText(t *testing.T) {
 		if step.group != "" {
 			s.ok("modify", a, "--group", step.group, "-m", "m")
 		}
-		if out := s.ok("diff", "v1"); out != "changed   "+a[:8]+"  "+step.want+"  two\n" {
+		if out := s.ok("diff", "--since-snapshot", "v1"); out != "changed   "+a[:8]+"  "+step.want+"  two\n" {
 			t.Errorf("%q", out)
 		}
 	}
 	// The fields of JSON stay what differs outside of the content.
-	if d := s.diff("v1"); !slices.Equal(d.Changed[0].Fields, []string{"group"}) {
+	if d := s.diff("--since-snapshot", "v1"); !slices.Equal(d.Changed[0].Fields, []string{"group"}) {
 		t.Errorf("fields %v", d.Changed[0].Fields)
 	}
-}
-
-// An argument of diff is a complete snapshot name first, then an anchor, then a
-// shortened snapshot ID.
-func TestDiffArguments(t *testing.T) {
-	t.Parallel()
-	s := initialized(t)
-	a, anchor := s.new("a")
-	s.snapshot("v1")
-	// A name that is also a prefix of the requirement.
-	s.snapshot(a[:8])
-	if d := s.diff(a[:8], "v1"); d.From == nil {
-		t.Errorf("%+v", d)
-	}
-	s.ok("diff", a[:8])
-	s.ok("diff", anchor, a)
-	s.ok("diff", a[:6], a)
-	s.fails("two anchors, or", "diff", a)
-	s.fails("two anchors, or", "diff", a[:6])
-	s.fails("two anchors, or", "diff", anchor)
-	s.fails("two anchors, or", "diff", "v1", a)
-	s.fails("unknown snapshot", "diff", "v1", "nothing")
-	s.fails("unknown requirement ID", "diff", a, "nothing")
 }
 
 func TestLinkOrder(t *testing.T) {
@@ -429,10 +406,10 @@ func TestSnapshotNew(t *testing.T) {
 	s.ok("check")
 	s.ok("check", "--history")
 	a, _ := s.new("a")
-	if d := s.diff("empty"); !slices.Equal(d.New, []string{a}) {
+	if d := s.diff("--since-snapshot", "empty"); !slices.Equal(d.New, []string{a}) {
 		t.Errorf("%+v", d)
 	}
-	if d := s.diff(got.ID[:6], "empty"); len(d.New) != 0 {
+	if d := s.diff("--since-snapshot", got.ID[:6], "--until-snapshot", "empty"); len(d.New) != 0 {
 		t.Errorf("%+v", d)
 	}
 	s.fails("did not exist", "show", a, "--snapshot", dir)
@@ -445,7 +422,7 @@ func TestSnapshotNew(t *testing.T) {
 	s.fails("named \"empty\" already", "snapshot", "new", "--name", "empty")
 	s.fails("usage", "snapshot", "drop")
 	s.fails("takes no options", "snapshot", "--name", "x")
-	s.fails("two anchors", "diff", a+":0000")
+	s.fails("usage", "diff", a+":0000")
 	// The same state again is fine.
 	s.snapshot("one")
 	s.snapshot("two")
@@ -578,18 +555,18 @@ func TestSnapshotPartners(t *testing.T) {
 	}
 	stays("partner moved on")
 	// The cause is at the partner, whose own differences are not listed.
-	d := s.diff("v1")
+	d := s.diff("--since-snapshot", "v1")
 	if len(d.Changed)+len(d.New)+len(d.Missing) != 0 || !slices.Equal(d.affected(), []string{a}) {
 		t.Errorf("diff: %+v", d)
 	}
 	s.snapshot("v2")
-	if d := s.diff("v1", "v2"); !slices.Equal(d.affected(), []string{a}) {
+	if d := s.diff("--since-snapshot", "v1", "--until-snapshot", "v2"); !slices.Equal(d.affected(), []string{a}) {
 		t.Errorf("v1 v2: %+v", d)
 	}
 	// What is current now was not there then.
 	now := g + ":" + s.json(ExitOK, "show", g).Requirement["version"].(string)
-	out := s.json(ExitFindings, "outdated", "--against", "v1", now)
-	if len(out.Compared) != 64 || out.Outdated[0].Results[0] != "unknown" {
+	out := s.json(ExitFindings, "outdated", "--snapshot", "v1", now)
+	if len(out.Compared["snapshot"]) != 64 || out.Outdated[0].Results[0] != "unknown" {
 		t.Errorf("outdated: %+v", out)
 	}
 
@@ -614,7 +591,7 @@ func TestSnapshotPartners(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"list", "--snapshot", "v1"}, {"diff", "v1"}, {"show", a, "--snapshot", "v1"},
+		{"list", "--snapshot", "v1"}, {"diff", "--since-snapshot", "v1"}, {"show", a, "--snapshot", "v1"},
 	} {
 		errs, _ := codes(c.json(ExitOK, args...))
 		if !slices.Equal(errs, []string{"remote-missing"}) {
@@ -641,9 +618,9 @@ func TestSnapshotSync(t *testing.T) {
 		t.Errorf("check: %v", n)
 	}
 	b.fails("ambiguous snapshot name", "show", "ffff", "--snapshot", "release")
-	b.fails(first, "diff", "release")
-	b.fails(second, "diff", "release")
-	b.ok("diff", first, second)
+	b.fails(first, "diff", "--since-snapshot", "release")
+	b.fails(second, "diff", "--since-snapshot", "release")
+	b.ok("diff", "--since-snapshot", first, "--until-snapshot", second)
 	if r := a.sync(ExitOK); r.Commit != nil {
 		t.Errorf("fast forward: %+v", r)
 	}

@@ -12,8 +12,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/hgn/shall/internal/gitx"
-	"github.com/hgn/shall/internal/partner"
 	"github.com/hgn/shall/internal/repo"
 )
 
@@ -325,20 +323,32 @@ func printEntry(res *result, r *repo.Repository, id string, e repo.Entry) {
 }
 
 func runDiff(ctx context.Context, in *invocation) (*result, error) {
-	const form = "diff <anchor> <anchor> | diff <snapshot> [<snapshot>]"
-	if err := in.wantArgs(1, 2, form); err != nil {
+	const form = "diff <anchor> <anchor> | diff --since-snapshot <snapshot> | " +
+		"--since-commit <commit> [--until-snapshot <snapshot> | --until-commit <commit>]"
+	since, err := in.oneState("--since-snapshot", "--since-commit")
+	if err != nil {
 		return nil, err
+	}
+	until, err := in.oneState("--until-snapshot", "--until-commit")
+	if err != nil {
+		return nil, err
+	}
+	states := since != nil || until != nil
+	switch {
+	case states && len(in.args) > 0:
+		// See e7716eaa-f48b-4740-9ffb-33038b1503fd:
+		// c42c8da53c2c381652faa3e95560f323a820114a14256c2a8db171c9fe0339fc.
+		return nil, failf("the arguments of shall diff are anchors, they cannot be " +
+			"combined with --since-... and --until-...")
+	case states && since == nil, !states && len(in.args) != 2:
+		return nil, failf("usage: shall %s", form)
 	}
 	r, errs, err := in.load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	snapshots, err := comparesSnapshots(r, in.args)
-	if err != nil {
-		return nil, err
-	}
-	if snapshots {
-		return in.diffSnapshots(ctx, repository{r, errs}, in.args)
+	if states {
+		return in.diffStates(ctx, repository{r, errs}, *since, until)
 	}
 	res := newResult()
 	var ids []string
@@ -347,7 +357,7 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 	for i, arg := range in.args {
 		req, version, err := resolve(r, errs, arg)
 		if err != nil {
-			return nil, err
+			return nil, hintStates(err, arg)
 		}
 		if version == "" {
 			version = req.Version()
@@ -400,39 +410,19 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 	return res, nil
 }
 
-// comparesSnapshots tells the two forms of diff apart. Every argument is taken
-// as a complete snapshot name or directory name first, then as an anchor, then
-// as a shortened snapshot ID.
-func comparesSnapshots(r *repo.Repository, args []string) (bool, error) {
-	anchors, snapshots := 0, 0
-	for _, a := range args {
-		s, err := namedSnapshot(r, a)
-		switch {
-		case err != nil:
-			return false, err
-		case s != nil:
-			snapshots++
-		case strings.Contains(a, ":"):
-			anchors++
-		default:
-			// Ambiguous and too short prefixes of requirements are anchors
-			// too, so that they are reported as such.
-			if _, err := r.ResolveID(a); !errors.Is(err, repo.ErrUnknown) && len(a) >= 4 {
-				anchors++
-			} else if _, err := findSnapshot(r, a); err == nil {
-				snapshots++
-			}
-		}
+// hintStates adds to the failure to find an argument without a version that
+// states of the repository are not given as arguments.
+func hintStates(err error, arg string) error {
+	if strings.Contains(arg, ":") {
+		return err
 	}
-	switch {
-	case anchors > 0 && (snapshots > 0 || len(args) == 1):
-		return false, failf("diff compares two anchors, or a snapshot with another one " +
-			"or with the current state")
-	case anchors > 0:
-		return false, nil
+	hinted := &failure{message: err.Error() + "; a snapshot or a commit is given with " +
+		"--since-snapshot or --since-commit"}
+	var f *failure
+	if errors.As(err, &f) {
+		hinted.errors = f.errors
 	}
-	// An argument that is nothing at all is reported by the form it is meant for.
-	return snapshots > 0 || len(args) == 1, nil
+	return hinted
 }
 
 func runCheck(ctx context.Context, in *invocation) (*result, error) {
@@ -505,51 +495,6 @@ func unreadable(r *repo.Repository, errs []repo.Finding, prefix string) []string
 	return out
 }
 
-// against reads the state anchors are compared with: a snapshot, a commit or a
-// branch. The second result from the end is its ID.
-func (in *invocation) against(ctx context.Context, git gitx.Repo, rev string, given bool) (
-	*repo.Repository, []repo.Finding, string, error,
-) {
-	var s *repo.Snapshot
-	var now repository
-	if given {
-		var err error
-		if now.r, now.errs, err = in.load(ctx); err != nil {
-			return nil, nil, "", err
-		}
-		if s, err = namedSnapshot(now.r, rev); err != nil {
-			return nil, nil, "", err
-		}
-	}
-	var commit string
-	if s == nil {
-		var err error
-		if commit, err = git.Resolve(ctx, rev); err != nil {
-			// A shortened ID of a snapshot comes after what Git knows.
-			if !given {
-				return nil, nil, "", err
-			}
-			if s, _ = findSnapshot(now.r, rev); s == nil {
-				return nil, nil, "", err
-			}
-		}
-	}
-	if s != nil {
-		then, err := in.at(ctx, now, s)
-		return then.r, then.errs, s.ID, err
-	}
-	snap, err := git.Tree(ctx, commit, repo.Files...)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	store, err := partner.Open(ctx, git)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	r, errs, _, err := repo.Load(snap, store.Resolver(ctx))
-	return r, errs, commit, err
-}
-
 // judge compares one anchor with a state. The second result is the form for text
 // output.
 func judge(r *repo.Repository, anchor string) (*outdatedView, string, error) {
@@ -595,7 +540,8 @@ func judge(r *repo.Repository, anchor string) (*outdatedView, string, error) {
 }
 
 func runOutdated(ctx context.Context, in *invocation) (*result, error) {
-	const form = "outdated [--against <snapshot, commit or branch>] <anchor>..."
+	const form = "outdated [--snapshot <snapshot> | --commit <commit> | " +
+		"--branch <branch>] <anchor>..."
 	if err := in.wantArgs(1, -1, form); err != nil {
 		return nil, err
 	}
@@ -610,19 +556,30 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 	if len(anchors) == 0 {
 		return nil, failf("at least one anchor is required")
 	}
+	// See 9d5f32bf-3abb-4659-9828-d50b680dba87:
+	// ee1ffe4fe582f42a03abf771be350164c674b72e2013f67eb72ab82f6f9fb9e3.
+	ref, err := in.oneState("--snapshot", "--commit", "--branch")
+	if err != nil {
+		return nil, err
+	}
+	if ref == nil {
+		ref = &stateRef{"commit", "HEAD"}
+	}
 	git, err := root(ctx, in.env)
 	if err != nil {
 		return nil, err
 	}
-	rev, ok := in.flag("--against")
-	if !ok {
-		rev = "HEAD"
+	var now repository
+	if ref.kind == "snapshot" {
+		if now.r, now.errs, err = in.load(ctx); err != nil {
+			return nil, err
+		}
 	}
-	r, errs, compared, err := in.against(ctx, git, rev, ok)
+	then, compared, err := in.readState(ctx, git, now, *ref)
 	if err != nil {
 		return nil, err
 	}
-
+	r, errs := then.r, then.errs
 	res := newResult()
 	list := []*outdatedView{}
 	current := 0

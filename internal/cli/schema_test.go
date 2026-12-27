@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/hgn/shall/internal/repo"
 )
 
 const (
@@ -211,9 +215,10 @@ func TestSchemas(t *testing.T) {
 	j(ExitOK, "list", "--all")
 	j(ExitOK, "list", "--snapshot", "v1", "--all", "--full")
 	j(ExitOK, "show", first, "--snapshot", "v1", "--full")
-	j(ExitOK, "diff", "v1")
-	j(ExitOK, "diff", "v1", "v2")
-	j(ExitFindings, "outdated", "--against", "v2", first+":ffff")
+	j(ExitOK, "diff", "--since-snapshot", "v1")
+	j(ExitOK, "diff", "--since-snapshot", "v1", "--until-snapshot", "v2")
+	j(ExitOK, "diff", "--since-commit", "HEAD")
+	j(ExitFindings, "outdated", "--snapshot", "v2", first+":ffff")
 	j(ExitFailed, "snapshot", "new", "--name", "v1")
 
 	// Errors: one of each command, and the ones that are not about a command.
@@ -254,5 +259,58 @@ func TestSchemas(t *testing.T) {
 	slices.Sort(want)
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, want) {
 		t.Errorf("schema files %v, want %v", got, want)
+	}
+}
+
+// The files in schema/ are the attachments of the requirements about JSON. Run
+// with SHALL_REQUIREMENTS set to their repository to compare both, with the
+// installed shall. See 42beaf88-7abd-4971-8663-d055c0e07e3a:
+// 99b2196dd40f8df682277672f46db2d431c1eafa88b7898bfea56e919719962c.
+func TestSchemasAreAttached(t *testing.T) {
+	t.Parallel()
+	dir := os.Getenv("SHALL_REQUIREMENTS")
+	if dir == "" {
+		t.Skip("SHALL_REQUIREMENTS is not set")
+	}
+	shall := func(args ...string) []byte {
+		cmd := exec.Command("shall", args...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("shall %q: %v", args, err)
+		}
+		return out
+	}
+	var list struct {
+		Requirements []struct {
+			ID         string
+			Content    struct{ Attachment []repo.Attachment }
+			Attachment []repo.Attachment
+		}
+	}
+	data := shall("list", "--group", "interface:json", "--full", "--json")
+	if err := json.Unmarshal(data, &list); err != nil {
+		t.Fatal(err)
+	}
+	attached := map[string]bool{}
+	for _, r := range list.Requirements {
+		for _, a := range slices.Concat(r.Content.Attachment, r.Attachment) {
+			attached[a.Name+".json"] = true
+			local, err := os.ReadFile(filepath.Join(schemaDir, a.Name+".json"))
+			if err != nil {
+				t.Error(err)
+			} else if !bytes.Equal(local, shall("show", r.ID, "--attachment", a.Name)) {
+				t.Errorf("schema/%s.json differs from the attachment of %s", a.Name, r.ID)
+			}
+		}
+	}
+	files, err := os.ReadDir(schemaDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if !attached[f.Name()] {
+			t.Errorf("schema/%s is not attached to a requirement", f.Name())
+		}
 	}
 }
