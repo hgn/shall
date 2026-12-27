@@ -59,11 +59,11 @@ func (s *sandbox) failsWith(code string, args ...string) {
 	}
 }
 
-// Anchors: 3998516f-8ceb-4b0c-9d56-f7473c7f3a18:
+// Anchors: kssrnhpzrwyvvgwx:
 // 7ecd889328179214340e97b3297c95c9836410b8b28f9092b473eb4b482aec18
-// 1e1cd25e-6a93-4dfa-9996-9a7aaf834718:
+// hyhwxjnyptskxzts:
 // cdfba17e93ef1b7e5d390627afe4fab3a11bc83d0073a50369a3b8e6e8c8d62b
-// 8eb187f7-a954-4edc-babb-5b4e18bc47e1:
+// ryvhrqzqtsnmyxwt:
 // b6d50c7c011c87e0c822d887944b2927c0bd3e18b56ee854e82ce3ca92213e69
 func TestDefaultTerms(t *testing.T) {
 	t.Parallel()
@@ -91,49 +91,49 @@ func TestDefaultTerms(t *testing.T) {
 	}
 }
 
-// Anchors: 431bcbee-4ef7-465a-bc24-35d26fdfa521:
+// Anchors: mkhvwvyymyzqpntw:
 // b2547c431c3cf4d7b9609df185249b25f617e6a66cd4571ccf3fd7fc82f0acf2
-// 8521e003-8313-49c5-a20f-11e8b12aa572:
+// rnjhyggkrkhkswnj:
 // 5421bd108ccd4033ac2d4ff900e4dba7506aa07018de2f23a19741bfef0fe318
-// 5e7fb57c-8165-4a6a-abf4-55b3c12e4ce6:
+// nyqzvnqwrhpntptv:
 // ee5cbcacdc3d1f9cdfc014ec3d6553e18771790f7d8ddaae8bb6801dfa44d387
-// 8783fccd-d2e7-4046-b83d-9c4af2cbdb68:
+// rqrkzwwxxjyqgmpr:
 // ee0eaf204db2613d397602f87cab7aca4e336a57e5dcb49d306eef64bdb61d86
-// 7f6cd303-04c1-4372-8a13-f81c2552b4c7:
+// qzpwxkgkgmwhkqjt:
 // 90b318e6283c6892bc71729f68647257a3dbc0432db2c9b41c9a326ab9789376
-// 518f9a45-0fc7-45be-872d-e04f1850f991:
+// nhrzstmngzwqnvyq:
 // 9281a40748c0f38c41603817a3bb682eea5ab08d09f8f746654233b93749ef59
-// d3ef72d9-3f0f-42f3-8ad0-22bfe60c460d:
+// xkyzqjxskzgzjzkt:
 // 322e63ee1c4256cd06566ae070403f1749ef6ae5150d5d4cd442a4815fb345fc
-// 2e79cbd3-cf99-4794-b44d-38670438f107:
+// jyqswvxkwzssqsmm:
 // 81848ebf0a557722538915015f0d2200cd8378521752ef6fca6537ad499a9319
-// 685e3d6a-9e6f-4b51-96cc-dcb83dde98c5:
+// prnykxptsypzvnhp:
 // 55d9027b9b4b0f01ac8f4fa919b9bd0f11057f930764cc052f462bcca9963cb2
-// b5e01aaa-b28d-4735-a06b-7f600295f02e:
+// vnyghtttvjrxqkng:
 // 0ee12e73ea0686c24f84e2c8b973952e8cfe5ebd4613fa913b0028eb0a002fbf
-// 765dfd8c-e1ac-41f8-81d0-bf7f9e3b4b90:
+// qpnxzxrwyhtwhzrh:
 // c04dcce30bb261220142eed56b74d9baff08dff0dc1397b1f8713b6af3d69011
-// ce967d48-7733-45a7-9d60-45a35178986a:
+// wyspqxmrqqkkntqx:
 // d2ada4d1a86b4845d618d03ad2d8cc5b13b3b910bd7fe419d391340bd24df864
-// 59f1d745-7100-4151-a25d-d16d48c0b81c:
+// nszhxqmnqhgghnhj:
 // dd7bd2f62de63eb56d91cc88612a95471e7b5539adee77dad305653015c97f92
-// a0bb5304-4fc1-4cb6-916b-867627343d52:
+// tgvvnkgmmzwhwvph:
 // 6fe03d37fb9d9863cabff27c316dc22a5537aeb849dfa32a3cda2f08c582347b
-// f796d930-a7ef-4fbc-b4d6-75b9de9ffdd0:
+// zqspxskgtqyzzvwm:
 // 5a208856b2a2259e691955edb6b3989763ba36d24c55883051d2a975b423cf1c
-// 53b7a9ae-cc35-40e2-bd71-75a34ac71f8c:
+// nkvqtstywwkngyjx:
 // bf9b3b3208cca005b5982eb5b9a1d29eb471826d93fdf07306be77d04a2365a1
-// 1e9eb6b9-4827-42d5-a332-5cfa35416d49:
+// hysyvpvsmrjqjxnk:
 // 560b402753e6664d5362f539df0080a78bd6b19cc393c3b5b9d1be1a1c1d8979
-// c5e1381e-678a-42cc-a81c-9d3d122fda2b:
+// wnyhkrhypqrtjwwr:
 // 049121d4c6b04b2f1b60c1b4ee9b8115c28d1749ff1e4685483e8fe85814ed56
-// 70ca17be-dc13-46d5-9ba0-0f77f9711d9d:
+// qgwthqvyxwhkpxnv:
 // f375258b97bd98cb63383dc501950ecfdbc8ec41b475fbd5ed303e84f217f778
-// 3ba42c5c-ab2c-435d-b797-d1d57a31a8d0:
+// kvtmjwnwtvjwknxq:
 // 29251e44536cc14937b39cd4cdaebf7269b8ce0899ce1ad889f5edc9bd211903
-// a66ddc99-18c5-4a5d-b165-40429e5a411b:
+// tppxxwsshrwntnxh:
 // 1830e1561e0a23a0c599cd56300cc2021160fff1d00902bf09fab73a55fed4b4
-// 558b932f-e783-46f4-98b4-d415807e1852:
+// nnrvskjzyqrkpzmr:
 // 4964e216a1e803f7a8131e61dd35b05af22cb77bcdc8db001ad967fa202367dd
 func TestTermCommands(t *testing.T) {
 	t.Parallel()
@@ -206,13 +206,13 @@ func TestTermCommands(t *testing.T) {
 	}
 }
 
-// Anchors: 2fcb5870-adc7-43ff-8813-b0faa8582d9c:
+// Anchors: jzwvnrqgtxwqkzzr:
 // e6a861b0d870985d02ba5fe4e34e93108bb07b8dd7fc11d676a4e23d18974d7d
-// bec73235-c867-4fab-8441-4e291a7f5a32:
+// vywqkjknwrpqztvm:
 // 271a493920f656671f7e9324ad2a8b339c1116886fde85409cb9a7e20a24153f
-// 59ecb407-28a1-4409-aae0-0f383e5134e5:
+// nsywvmgqjrthmgst:
 // ee7f53b88ba7de65efa085ecea2afb99111121d564f84f06b69b749c4c700025
-// fb349506-b427-409c-ac85-9deba5df0424:
+// zvkmsngpvmjqgsww:
 // 49531fe3443203f8fccdf80f4c599006a998cc66c4991f397e2622676b9f144e
 func TestTermInput(t *testing.T) {
 	t.Parallel()
@@ -266,19 +266,19 @@ func (s *sandbox) editTerm(name, old, new string) {
 	s.write(path, strings.Replace(data, old, new, 1))
 }
 
-// Anchors: ce2ae623-6d76-4e28-8150-6ea7ad6c418e:
+// Anchors: wyjtypjkpxqpyjrh:
 // 189004932390645c7665b7c62f6ca2527c853d3976d622ce9be0639ce0d1acf6
-// 66ecccfb-2b96-4550-995e-0c100deff840:
+// ppywwwzvjvspnngs:
 // e3c41f8e0a81e6b09038d27e8e9636365cd95ed84eaf7bc29b57980f42c06785
-// 53ff3d44-fec5-44fe-aa4b-7793d7a16734:
+// nkzzkxmmzywnmzyt:
 // 81f20fb66b8991d2e19442078eab891cfd234961555786f6db6db3d7c4437d6f
-// 9aa026d6-d89a-44ef-91aa-551dd4a51835:
+// sttgjpxpxrstmyzh:
 // 0c39310300369db792bf368d7100f8ee291879eb7d24ebb4b1b735f971fa778b
-// d1d5541c-1414-46a1-b28c-5018daaf4cea:
+// xhxnnmhwhmhmpthj:
 // 7ee35acd437bc42d69e094b13d8f4c1c0db04dbbc0058e1288cde94b7cd501c5
-// d005dba0-5c4a-45af-b0cc-75ea961db9ae:
+// xggnxvtgnwmtntzg:
 // 7ad288764b1c151e059fd1db460e6d7e1a36770ab00ed0928f6435ac9546f4be
-// 906cfb3b-7d77-4700-929c-537f4265ce11:
+// sgpwzvkvqxqqqggj:
 // 3e2b5c33eb34bd28a5dccb287430f6a503279afb554ab255c790e723f8971e05
 func TestTermChecks(t *testing.T) {
 	t.Parallel()
@@ -341,17 +341,17 @@ func TestTermChecks(t *testing.T) {
 	}
 }
 
-// Anchors: 0174dd4b-b42c-4d0d-a733-ba478acedb4f:
+// Anchors: ghqmxxmvvmjwxgxq:
 // 9ca41b91703a79c91c88209c0acde78422d7995251ca80d3a28ddc47b86f74c0
-// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:
+// nyvjwhxxthrrrvhg:
 // 7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b
-// 5a9077ed-a3d3-4b5e-a429-1831821a415b:
+// ntsgqqyxtkxkvnym:
 // 011633fb0635010f17417ce289e2fa69df2cea724db43b7bc8879ecf3a341308
-// 157765e1-e30a-4785-b793-439ea5c3a078:
+// hnqqpnyhykgtqrnq:
 // ba2bb9c8a197d1934e93e24deddc0a3c8ba9e7a160d88b3114f1545212c897d3
-// 7537b9f6-8d87-48fe-b8d3-2f0cff372b97:
+// qnkqvszprxrqrzyr:
 // ce06472341fbec966e4cd4dd783d2e649c0ad515d56b5e2115c0847daea69cc7
-// 3355d19c-97df-4072-8f83-cbbacca531ba:
+// kknnxhswsqxzgqjz:
 // f6e7a97aa9c89349b1ad156553fcf0f86e21ed769dffc6fca1ef6c345b948c5b
 func TestTermHistory(t *testing.T) {
 	t.Parallel()
@@ -406,11 +406,11 @@ func TestTermHistory(t *testing.T) {
 	}
 }
 
-// Anchors: 53fe741f-0b23-44f5-945b-b5911c92c5df:
+// Anchors: nkzyqmhzgvjkmznm:
 // c65bf7bef0cf945432667215da9dc3d7b8d3bf57d66b329862aab5878caa4ee1
-// 4b7d3871-b8ed-434c-a181-63ff1924299d:
+// mvqxkrqhvryxkmwh:
 // ee35c1c1700806d2e5a56b13c8a498b0ba1b4491c91a812d37b3a8079ba13cca
-// 54a3da1e-1c14-4bd9-8eb3-f896f488cb7a:
+// nmtkxthyhwhmvxsy:
 // 2b9b92045784cbcbe2be1e85026bfb1d3182aefb5cdb93f58499969fedc112d5
 func TestTermFiles(t *testing.T) {
 	t.Parallel()
@@ -444,15 +444,15 @@ func TestTermFiles(t *testing.T) {
 	}
 }
 
-// Anchors: c391dbac-bd4b-42d9-8df4-f51d6897d73a:
+// Anchors: wkshxvtwvxmvjxsx:
 // 81df482d6d0a77890488c216ba82f220d1e22eb346c03e6d692798a8df6d55bd
-// 4aa6402f-8808-4e7e-b5d1-55f18ad7b253:
+// mttpmgjzrrgryqyn:
 // a0472b147040cdb4d197e6794495e16b9d00ec3da5a67b55eb24a164766c7353
-// 5ec0efc1-4f86-49f8-a986-107fafd641f1:
+// nywgyzwhmzrpszrs:
 // ad40e7ef49ecb34ac3725d95f1c2ca9ab5623bd382725ad12e02d7c24442eeda
-// 31763df8-7dc6-4bc3-ab3b-63ad46380914:
+// khqpkxzrqxwpvwkv:
 // 858dde861ed6ba6906854ccc410ea09c0c0e85b87d3c69d32c2ec9f9614da2ca
-// 1032f340-2df2-4c41-8cf4-9be583f1a989:
+// hgkjzkmgjxzjwmhw:
 // 2be2f92ddcf26ac601847a9243ffa1d27193c42ed5a6845de241641573ba012c
 func TestPartnerTerms(t *testing.T) {
 	t.Parallel()

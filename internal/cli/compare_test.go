@@ -12,8 +12,8 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// 4e9b992a-965a-42f9-b150-2684b3149733:6bf0d217d23eb77792bf31257449acb8f279329aa70d5268f4126e1ae782ada1
-// 4e5eda69-8d24-4aa4-b224-3d42811777f0:7016e931e0038b890e57a90d0ea75465066b85c95a4041f503aee99408b613e4
+// mysvssjtspntjzsh:6bf0d217d23eb77792bf31257449acb8f279329aa70d5268f4126e1ae782ada1
+// mynyxtpsrxjmttmj:7016e931e0038b890e57a90d0ea75465066b85c95a4041f503aee99408b613e4
 func TestDiffStatesByKind(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -76,7 +76,7 @@ func TestDiffStatesByKind(t *testing.T) {
 }
 
 // Without a second state, what is not committed does not count. See
-// 4e9b992a-965a-42f9-b150-2684b3149733:6bf0d217d23eb77792bf31257449acb8f279329aa70d5268f4126e1ae782ada1
+// mysvssjtspntjzsh:6bf0d217d23eb77792bf31257449acb8f279329aa70d5268f4126e1ae782ada1
 func TestDiffComparesWithTheCheckedOutCommit(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -93,7 +93,7 @@ func TestDiffComparesWithTheCheckedOutCommit(t *testing.T) {
 	}
 }
 
-// 6c424574-2fa8-413f-99dd-69c2ebdfe540:78989a239e42ddbf4b3f3a5342e7e7d69de527361eb019b9238c97039bd585bb
+// pwmjmnqmjztrhkzs:78989a239e42ddbf4b3f3a5342e7e7d69de527361eb019b9238c97039bd585bb
 func TestCommitOnlyByID(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -120,7 +120,7 @@ func TestCommitOnlyByID(t *testing.T) {
 	}
 }
 
-// 6ab403c0-2b7e-4257-b6d0-82e08889323a:3007bd4267695387b04379479bd7ad4f42ae8ef72953e8c6e7fe4251444ac7fc
+// ptvmgkwgjvqyjnqp:3007bd4267695387b04379479bd7ad4f42ae8ef72953e8c6e7fe4251444ac7fc
 func TestBranchesByName(t *testing.T) {
 	t.Parallel()
 	tm := newTeam(t, func(a *sandbox) { a.new("a") })
@@ -168,8 +168,8 @@ func (s *sandbox) snapshotID() string {
 	return r.Snapshots[0].ID
 }
 
-// e684e845-bb90-45a7-bc66-35cf8232c90d:de3141aba02857035e9c0343c88ddb24a5907a8eac2744d52b7b180fd2607164
-// e7716eaa-f48b-4740-9ffb-33038b1503fd:76c7a8c8222bcb1e2f19f8750f08e6821389330a9901519c7878c5e8890a4163
+// yprmyrmnvvsgntqw:de3141aba02857035e9c0343c88ddb24a5907a8eac2744d52b7b180fd2607164
+// yqqhpyttzmrvqmgz:76c7a8c8222bcb1e2f19f8750f08e6821389330a9901519c7878c5e8890a4163
 func TestReferencesAreNeverGuessed(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -187,7 +187,7 @@ func TestReferencesAreNeverGuessed(t *testing.T) {
 	s.fails("--snapshot, --commit or --branch", "outdated", "--against", "v1", anchor)
 }
 
-// 12b0dbc7-7931-4308-800c-a749e91fdf5c:8149ea0a94ef5f4feb21ddf0370ad7982e27e91d4be79b56730d473be42ba1eb
+// hjvgxvwqqskhkgrg:8149ea0a94ef5f4feb21ddf0370ad7982e27e91d4be79b56730d473be42ba1eb
 func TestStateOfACommit(t *testing.T) {
 	t.Parallel()
 	s := newSandbox(t)
@@ -216,8 +216,8 @@ func TestStateOfACommit(t *testing.T) {
 	s.fails("contains no Shall repository", "outdated", "--commit", plain, anchor)
 }
 
-// 9d5f32bf-3abb-4659-9828-d50b680dba87:ee1ffe4fe582f42a03abf771be350164c674b72e2013f67eb72ab82f6f9fb9e3
-// 162fde69-1b48-4df9-9e89-a86cf326d7a0:890f749322432a38c9094eb2ac6a08122d986ad687eb35859cbf6d70cd1e2a45
+// sxnzkjvzktvvpnsr:ee1ffe4fe582f42a03abf771be350164c674b72e2013f67eb72ab82f6f9fb9e3
+// hpjzxypshvmrxzsy:890f749322432a38c9094eb2ac6a08122d986ad687eb35859cbf6d70cd1e2a45
 func TestOutdatedStatesByKind(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -251,7 +251,7 @@ func TestOutdatedStatesByKind(t *testing.T) {
 	s.fails("unknown snapshot", "outdated", "--snapshot", "old", anchor)
 }
 
-// 9f2b2a26-38e2-448e-8005-2efdc9c70f15:3e2b61b7c8f2af00a76e82d577a546d860d8ebfabfbfd6e4d520285b7fea4448
+// szjvjtjpkryjmryg:3e2b61b7c8f2af00a76e82d577a546d860d8ebfabfbfd6e4d520285b7fea4448
 func TestOtherFilesStay(t *testing.T) {
 	t.Parallel()
 	var cycle [2]string
@@ -320,7 +320,7 @@ func TestOtherFilesStay(t *testing.T) {
 }
 
 // Committed changes of other files come with a merge, but never over
-// uncommitted ones. See 9f2b2a26-38e2-448e-8005-2efdc9c70f15:
+// uncommitted ones. See szjvjtjpkryjmryg:
 // 3e2b61b7c8f2af00a76e82d577a546d860d8ebfabfbfd6e4d520285b7fea4448.
 func TestMergeKeepsUncommittedOtherFile(t *testing.T) {
 	t.Parallel()

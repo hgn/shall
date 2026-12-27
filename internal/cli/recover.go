@@ -190,7 +190,7 @@ func runRecover(ctx context.Context, in *invocation) (*result, error) {
 	res.json["commit"] = commitValue(commit)
 	res.json["restored"] = commits[target]
 	res.json["taken-back"] = takenBack
-	// Only the files, see f4ed3f16-0855-4c2e-8044-86b1be1e0d0c:
+	// Only the files, see zmyxkzhpgrnnwjyg:
 	// 5226118a454728e8feca16efbfb00ebb3bfaa0eff1cf568ca0cb87cf6a40e0d7.
 	discarded := []string{}
 	for _, c := range changes {

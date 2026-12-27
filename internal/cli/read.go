@@ -337,7 +337,7 @@ func runDiff(ctx context.Context, in *invocation) (*result, error) {
 	states := since != nil || until != nil
 	switch {
 	case states && len(in.args) > 0:
-		// See e7716eaa-f48b-4740-9ffb-33038b1503fd:
+		// See yqqhpyttzmrvqmgz:
 		// 76c7a8c8222bcb1e2f19f8750f08e6821389330a9901519c7878c5e8890a4163.
 		return nil, failf("the arguments of shall diff are anchors, they cannot be " +
 			"combined with --since-... and --until-...")
@@ -518,7 +518,7 @@ func judge(r *repo.Repository, anchor string) (*outdatedView, string, error) {
 	if err != nil {
 		view, text, err := unknown(err)
 		if err == nil {
-			// The requirement exists, see 3aef482e-c619-402a-9b36-2bdc5b0af05d:
+			// The requirement exists, see ktyzmrjywphsgjtv:
 			// aeced08ea90ad76e141e6512677c672085e137fe380e2b5dd4152542ac993762.
 			view.Current, view.Status = req.Anchor(), req.Status
 		}
@@ -557,7 +557,7 @@ func runOutdated(ctx context.Context, in *invocation) (*result, error) {
 	if len(anchors) == 0 {
 		return nil, failf("at least one anchor is required")
 	}
-	// See 9d5f32bf-3abb-4659-9828-d50b680dba87:
+	// See sxnzkjvzktvvpnsr:
 	// ee1ffe4fe582f42a03abf771be350164c674b72e2013f67eb72ab82f6f9fb9e3.
 	ref, err := in.oneState("--snapshot", "--commit", "--branch")
 	if err != nil {

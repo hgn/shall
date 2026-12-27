@@ -46,9 +46,9 @@ func (r *Repository) checkIndex(snap Tree, directories map[string]*directory) []
 	lines := strings.SplitAfter(string(data), "\n")
 	for i, line := range lines[:len(lines)-1] {
 		id, entry, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
-		if !ok || !uuidPattern.MatchString(id) || !hashPattern.MatchString(entry) {
+		if !ok || !idPattern.MatchString(id) || !hashPattern.MatchString(entry) {
 			if !malformed {
-				add("", "%s: line %d is not \"<uuid> <entry id>\"", IndexFile, i+1)
+				add("", "%s: line %d is not \"<id> <entry id>\"", IndexFile, i+1)
 			}
 			malformed = true
 			continue

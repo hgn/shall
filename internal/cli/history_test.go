@@ -115,7 +115,7 @@ func TestHistoryOrdinaryRecover(t *testing.T) {
 	s.write(repo.RequirementPath(a), "junk")
 	s.git("commit", "-qam", "junk")
 	// Nothing is missing, so the error of the file is all there is to say, see
-	// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b
+	// nyvjwhxxthrrrvhg:7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b
 	errs, _, _ := s.history(ExitFindings)
 	if !slices.Equal(errs, []string{"format"}) {
 		t.Fatalf("%v", errs)
@@ -268,7 +268,7 @@ func TestHistoryUnreadableRequirement(t *testing.T) {
 	s.write(repo.RequirementPath(a), "junk")
 	s.git("commit", "-qam", "junk")
 	// The log is not missing, it only cannot be read, see
-	// 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+	// mngysqshypmtzvpg:
 	// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
 	_, _, r := s.history(ExitFindings)
 	for _, f := range r.Errors {

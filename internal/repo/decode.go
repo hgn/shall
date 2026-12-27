@@ -32,7 +32,7 @@ type table struct {
 	used  map[string]bool
 	errs  *[]string
 	// bad holds the keys that are reported as missing or of a wrong kind.
-	// Nothing else is said about them, see 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+	// Nothing else is said about them, see mngysqshypmtzvpg:
 	// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
 	bad map[string]bool
 }
@@ -398,10 +398,10 @@ func decodeEntry(m map[string]any, where string, errs *[]string) Entry {
 	return e
 }
 
-// ParseLink parses the "<type> <uuid>" form of a log entry.
+// ParseLink parses the "<type> <id>" form of a log entry.
 func ParseLink(s string) (Link, bool) {
 	typ, id, ok := strings.Cut(s, " ")
-	if !ok || !slices.Contains(LinkTypes, typ) || !uuidPattern.MatchString(id) {
+	if !ok || !slices.Contains(LinkTypes, typ) || !idPattern.MatchString(id) {
 		return Link{}, false
 	}
 	return Link{Type: typ, Target: id}, true
@@ -444,7 +444,7 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 	if c, ok := t.sub("content", true); ok {
 		r.Content = decodeContent(c, where+": content", errs)
 	}
-	// Empty lists are left out, see db15bba6-fb00-4691-89f7-c7be9137a32a:
+	// Empty lists are left out, see xvhnvvtpzvggpshs:
 	// 6b1c08de121c0dfd3b88e08008f727ca191f933302c2c35d2631448c1088fd58.
 	for _, k := range []string{attachmentKey, "link"} {
 		if l, ok := m[k].([]any); ok && len(l) == 0 {
@@ -467,7 +467,7 @@ func decodeRequirement(id string, data []byte, errs *[]string) *Requirement {
 		if !lt.sound("type") || !lt.sound("target") {
 			continue
 		}
-		if !slices.Contains(LinkTypes, typ) || !uuidPattern.MatchString(target) {
+		if !slices.Contains(LinkTypes, typ) || !idPattern.MatchString(target) {
 			lt.fail("invalid link type %q or target %q", typ, target)
 			continue
 		}
@@ -682,7 +682,7 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 			}
 			continue
 		}
-		if len(parts) > 2 && uuidPattern.MatchString(parts[1]) {
+		if len(parts) > 2 && idPattern.MatchString(parts[1]) {
 			paths[parts[1]] = append(paths[parts[1]], p)
 			continue
 		}

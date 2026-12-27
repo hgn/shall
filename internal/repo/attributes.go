@@ -12,14 +12,17 @@ import (
 // AttributesLine is the line .gitattributes has to contain.
 const AttributesLine = "* -text"
 
+// sampleID stands for the ID of any requirement.
+const sampleID = "gggggggggggggggg"
+
 // samplePaths stand for files that may not exist yet, so that a rule for them
 // is found before the first such file is written.
 var samplePaths = []string{
 	ConfigFile, IndexFile, AttributesFile,
-	RequirementPath("00000000-0000-4000-8000-000000000000"),
-	LogPath("00000000-0000-4000-8000-000000000000"),
-	VersionPath("00000000-0000-4000-8000-000000000000", strings.Repeat("0", 64)),
-	AttachmentPath("00000000-0000-4000-8000-000000000000", strings.Repeat("0", 64)),
+	RequirementPath(sampleID),
+	LogPath(sampleID),
+	VersionPath(sampleID, strings.Repeat("0", 64)),
+	AttachmentPath(sampleID, strings.Repeat("0", 64)),
 	SnapshotsDir + "/2000-01-01-00000000/" + metaFile,
 	SnapshotsDir + "/2000-01-01-00000000/" + refsFile,
 	SnapshotsDir + "/2000-01-01-00000000/" + ConfigFile,
@@ -33,7 +36,7 @@ func HasAttributesLine(data []byte) bool {
 	})
 }
 
-// checkAttributes applies the rules of section 2. It only looks at the file of
+// checkAttributes applies the rules for .gitattributes. It only looks at the file of
 // the repository, so that the result does not depend on the user's setup.
 func checkAttributes(snap Tree) []Finding {
 	var out []Finding

@@ -20,7 +20,7 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// Exit codes of section 8.7.
+// Exit codes of all commands.
 const (
 	ExitOK       = 0
 	ExitFindings = 1
@@ -89,6 +89,10 @@ exchange:
 shall --version
 
 Building blocks for programs and special cases: shall plumbing --help
+
+An <id> is 16 letters from ghjkmnpqrstvwxyz, of which 4 or more that are unique
+will do. Text output shows 8, and an anchor is <id>:<version>, such as
+kgtgtqkm:9ad4.
 
 field options: --text --formal --formal-language --status --group --labels --rationale
                --x-...
@@ -194,7 +198,7 @@ var fieldOptions = []string{
 }
 
 // repeatable are the options that can be given several times, see
-// fb349506-b427-409c-ac85-9deba5df0424:
+// zvkmsngpvmjqgsww:
 // 49531fe3443203f8fccdf80f4c599006a998cc66c4991f397e2622676b9f144e.
 var repeatable = []string{"--mine-term", "--theirs-term"}
 
@@ -617,7 +621,7 @@ func (in *invocation) concern(errs []repo.Finding, ids ...string) {
 
 // concernTerms is concern for a command that outputs terms. It keeps the errors
 // of the terms that are output and of the damaged ones that hidden accepts,
-// which the command cannot output, see e2bc23e6-dff8-45f6-b764-80ccca76c3e6:
+// which the command cannot output, see yjvwjkypxzzrnzpq:
 // c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05.
 func (in *invocation) concernTerms(r *repo.Repository, errs []repo.Finding, output []string,
 	hidden func(term string) bool) {

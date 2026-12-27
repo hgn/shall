@@ -12,7 +12,7 @@ import (
 
 // stateRef names a state of the repository. The option that gives it says what
 // kind it is, so that nothing is guessed, see
-// e684e845-bb90-45a7-bc66-35cf8232c90d:
+// yprmyrmnvvsgntqw:
 // de3141aba02857035e9c0343c88ddb24a5907a8eac2744d52b7b180fd2607164.
 type stateRef struct {
 	kind string // "snapshot", "commit", "branch" or "head"
@@ -62,7 +62,7 @@ func (in *invocation) readState(ctx context.Context, git gitx.Repo, now reposito
 	if err != nil {
 		return none, nil, err
 	}
-	// See 12b0dbc7-7931-4308-800c-a749e91fdf5c:
+	// See hjvgxvwqqskhkgrg:
 	// 8149ea0a94ef5f4feb21ddf0370ad7982e27e91d4be79b56730d473be42ba1eb.
 	snap, err := git.Tree(ctx, commit, repo.Files...)
 	if err != nil {
@@ -99,7 +99,7 @@ func givenCommit(ctx context.Context, git gitx.Repo, id string) (string, error) 
 
 // branchCommit resolves the name of a branch: a local one, or one of the origin
 // as fetched last. With origin/ in front only the latter is meant. See
-// 6ab403c0-2b7e-4257-b6d0-82e08889323a:
+// ptvmgkwgjvqyjnqp:
 // 3007bd4267695387b04379479bd7ad4f42ae8ef72953e8c6e7fe4251444ac7fc.
 func branchCommit(ctx context.Context, git gitx.Repo, name string) (string, error) {
 	var commits, lines []string

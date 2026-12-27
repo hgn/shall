@@ -183,7 +183,7 @@ func TestSchemas(t *testing.T) {
 	j(ExitOK, "list", "--all", "--full")
 	j(ExitOK, "list", "--filter", `req.status == "draft"`)
 	j(ExitOK, "diff", old, first)
-	j(ExitFindings, "outdated", old, "ffff:ffff")
+	j(ExitFindings, "outdated", old, "zzzz:ffff")
 	j(ExitOK, "detach", first, "c", "-m", "m")
 	j(ExitOK, "unlink", second, "depends-on", first, "-m", "m")
 	a.stdin = "modify " + first + " --status active\n"
@@ -276,9 +276,9 @@ func TestSchemas(t *testing.T) {
 }
 
 // The files in schema/ are the attachments of the requirements about JSON. Run
-// with SHALL_REQUIREMENTS set to their repository to compare both, with the
-// installed shall. See 42beaf88-7abd-4971-8663-d055c0e07e3a:
-// 99b2196dd40f8df682277672f46db2d431c1eafa88b7898bfea56e919719962c.
+// with SHALL_REQUIREMENTS set to their repository to compare both, and the
+// testdata with the examples. See mjvytzrrqtvxsqhp:
+// ffc791d9426cdbf9ddf55f7b039e22a7757eaa5cd311b531ef5508126b4d64e4.
 func TestSchemasAreAttached(t *testing.T) {
 	t.Parallel()
 	dir := os.Getenv("SHALL_REQUIREMENTS")
@@ -286,8 +286,10 @@ func TestSchemasAreAttached(t *testing.T) {
 		t.Skip("SHALL_REQUIREMENTS is not set")
 	}
 	shall := func(args ...string) []byte {
-		cmd := exec.Command("shall", args...)
+		// The test binary is shall, see TestMain.
+		cmd := exec.Command(os.Args[0], args...)
 		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "SHALL_TEST_MAIN=1")
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("shall %q: %v", args, err)
@@ -322,9 +324,35 @@ func TestSchemasAreAttached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(local, shall("show", "3998516f-8ceb-4b0c-9d56-f7473c7f3a18", "--attachment",
+	if !bytes.Equal(local, shall("show", "kssrnhpzrwyvvgwx", "--attachment",
 		"default-terms")) {
 		t.Error("default-terms.json differs from the attachment")
+	}
+	// So are the examples that tests read.
+	examples := map[string]string{
+		"requirement.toml":      "pywrrwwnmjxyvxhk",
+		"first-entry.txt":       "ryrkmwspxszhjvxv",
+		"log.toml":              "ryrkmwspxszhjvxv",
+		"canonical.txt":         "xtxjrkhnsptgppwx",
+		"config.toml":           "xtxjrkhnsptgppwx",
+		"meta.toml":             "xtxjrkhnsptgppwx",
+		"refs.txt":              "xtxjrkhnsptgppwx",
+		"version-examples.json": "sqttjzkkntphqvvq",
+		"shall.toml":            "txnpqzrjpvsghjzs",
+	}
+	testdata := filepath.Join("..", "repo", "testdata")
+	for file, id := range examples {
+		local, err := os.ReadFile(filepath.Join(testdata, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := strings.TrimSuffix(file, filepath.Ext(file))
+		if !bytes.Equal(local, shall("show", id, "--attachment", name)) {
+			t.Errorf("testdata/%s differs from the attachment of %s", file, id)
+		}
+	}
+	if stored, err := os.ReadDir(testdata); err != nil || len(stored) != len(examples) {
+		t.Errorf("testdata holds %d files, %d are compared: %v", len(stored), len(examples), err)
 	}
 	files, err := os.ReadDir(schemaDir)
 	if err != nil {

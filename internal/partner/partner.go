@@ -1,5 +1,5 @@
 // Package partner keeps copies of partner repositories and reads them at the
-// recorded commits (section 6 of the specification).
+// recorded commits.
 //
 // Each partner has a bare repository of its own below the Git directory. So the
 // object format of a partner does not matter, and its objects stay out of the
@@ -315,7 +315,7 @@ func (s *Store) Resolver(ctx context.Context) repo.Resolver {
 					versions[id] = append(versions[id], v)
 				}
 			}
-			// See c391dbac-bd4b-42d9-8df4-f51d6897d73a:
+			// See wkshxvtwvxmvjxsx:
 			// 81df482d6d0a77890488c216ba82f220d1e22eb346c03e6d692798a8df6d55bd.
 			if !listed[at] && len(r.Terms) > 0 {
 				out.Terms = append(out.Terms,

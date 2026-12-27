@@ -134,7 +134,7 @@ func newFinding(code, message string, ids ...string) repo.Finding {
 }
 
 // commitErrors returns what makes a commit invalid by itself. The history does
-// not report that a second time, see 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:
+// not report that a second time, see nyvjwhxxthrrrvhg:
 // 7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b.
 func commitErrors(ctx context.Context, git gitx.Repo, commit string) ([]repo.Finding, error) {
 	snap, err := git.Tree(ctx, commit, repo.Files...)

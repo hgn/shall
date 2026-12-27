@@ -42,7 +42,7 @@ own files:
 
 ```
 requirements/
-  3f9a.../
+  kzst.../
     requirement.toml      current content, fields and links
     log.toml              every change, only ever extended
     versions/
@@ -55,7 +55,7 @@ Files always hold IDs and hashes in full, as in the following `requirement.toml`
 examples shorten them.
 
 ```toml
-id = "3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864"
+id = "kzstpwhynjxqvgry"
 status = "active"
 group = ["gui", "left"]
 labels = ["llr"]
@@ -69,21 +69,21 @@ formal-language = "mtl"
 
 [[link]]
 type = "refines"
-target = "b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218"
+target = "vjhgqzmxryknwsth"
 ```
 
 Next to it, `log.toml` holds the history: how the requirement got into this state.
 
 ```toml
 [[entry]]
-id = "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2"
+id = "501bf66616da1118d2f4b50375a8e5a63a8d19b8d66d0123fd0cdaf2190badc8"
 prev = []
 version = "70c1ca606f4b6b5500852dd788d151c7af49a6b98a7fd90e600c0980e2b01c5d"
 date = 2026-12-25T18:00:00Z
 author = "Hagen <hagen@example.org>"
 message = "Initial version, 100 ms."
 link-add = [
-    "refines b2107f4d-8e35-4c9a-a1d6-0f93e7b5c218",
+    "refines vjhgqzmxryknwsth",
 ]
 
 [entry.set]
@@ -94,9 +94,9 @@ rationale = ""
 x-team = "network"
 
 [[entry]]
-id = "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae"
+id = "45ea79e14276bb52e0f7be9df051e601ea0e26790d12b3dd2326c677a0a4fd5a"
 prev = [
-    "d076794fef173407ea516d85099cc82c889405de758790189d4ee690c940d5f2",
+    "501bf66616da1118d2f4b50375a8e5a63a8d19b8d66d0123fd0cdaf2190badc8",
 ]
 version = "0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9"
 date = 2027-01-14T10:30:00Z
@@ -105,9 +105,9 @@ agent = "claude-code"
 message = "User tests: input feels sluggish above 60 ms."
 
 [[entry]]
-id = "f2ddd6e9af311dcab8ab97ce392ba72ca35bb370cf3188b8b359a2e0b72d24f0"
+id = "30aebdf0f427d930e9ef70e748f84f6f3c3561fb6184db63a334b2a865bf8df5"
 prev = [
-    "49269395c3f6b4491ac3b44d79bc0ec98956855e1c63fa1bbf5e0d1bd35efdae",
+    "45ea79e14276bb52e0f7be9df051e601ea0e26790d12b3dd2326c677a0a4fd5a",
 ]
 version = "0d6ee7369bd088f0ee6f912a19a6a4c5d36c1c381e91f38656a19c233dbbabb9"
 date = 2027-01-15T19:00:00Z
@@ -130,14 +130,16 @@ Nobody writes the log by hand. `shall` appends an entry with every change.
 
 ### Identity and version
 
-- The **ID** is a random UUID (version 4). It never changes.
+- The **ID** consists of 16 random letters. It never changes and says nothing about the requirement.
+  The letters `ghjkmnpqrstvwxyz` do not occur in a hash, so even a shortened ID is never mistaken
+  for a commit, a snapshot or a version.
 - The **version** is the SHA-256 hash of everything in `[content]`, and of nothing else. Identical
   content is the identical version. Restoring old content restores its old version.
-- The **anchor** `<uuid>:<version>` names exactly one state of one requirement. This is what other
-  systems use. The bare UUID means the current state, and this is what links use.
+- The **anchor** `<id>:<version>` names exactly one state of one requirement. This is what other
+  systems use. The bare ID means the current state, and this is what links use.
 
 The hash is computed from the values, not from the bytes of the file, so formatting and field order
-do not matter. IDs and hashes may be shortened for input and output, as in `3f9a:0d6e`. If a short
+do not matter. IDs and hashes may be shortened for input and output, as in `kzst:0d6e`. If a short
 form is ambiguous, `shall` stops with an error and never guesses.
 
 ### Content
@@ -166,7 +168,7 @@ description = "Status line at the top, temperature in large type in the middle."
 - **The description is required.** It says what counts in the picture, and makes the requirement
   readable for models that cannot see images.
 - **`shall show` lists attachments but does not output them**, since a picture costs an agent a lot
-  of context. Whoever needs it asks for it: `shall show 3f9a --attachment mockup > mockup.png`.
+  of context. Whoever needs it asks for it: `shall show kzst --attachment mockup > mockup.png`.
 
 ### Fields
 
@@ -298,7 +300,7 @@ fields, and the state of all partner repositories.
 $ shall snapshot new --name release-1.0 --description "As delivered"
 2026-12-26-4f1c9a2e  release-1.0
 $ shall list --snapshot release-1.0
-$ shall show 37e4c5ad --snapshot release-1.0
+$ shall show kqymwntx --snapshot release-1.0
 ```
 
 It is a small directory with three files. `refs.txt` lists every requirement with its version and
@@ -320,8 +322,8 @@ Comparing with a snapshot shows what has to be looked at, for example before the
 
 ```
 $ shall diff --since-snapshot release-1.0
-changed   738f51c2  (content)  The sensor is accurate to 2 °C.
-affected  37e4c5ad  depends-on 738f51c2
+changed   qkrznhwj  (content)  The sensor is accurate to 2 °C.
+affected  kqymwntx  depends-on qkrznhwj
 ```
 
 `affected` are requirements that have not changed themselves, but refine a changed one or depend on
@@ -334,15 +336,15 @@ builds on a requirement records its anchor, the ID together with the version, fo
 comment of the test:
 
 ```
-// Checks 3f9a6c1e-52d7-4b08-9e3a-7c15d0f2a864:70c1ca606f4b...
+// Checks kzstpwhynjxqvgry:70c1ca606f4b...
 ```
 
 `shall outdated` takes such anchors and returns those that need attention:
 
 ```
-$ shall outdated 3f9a:70c1 b210:9e4f 77d1:02bc
-3f9a:70c1  changed  -> 0d6e  "User tests: input feels sluggish above 60 ms."
-77d1:02bc  ended  retired
+$ shall outdated kzst:70c1 vjhg:9e4f qqxh:02bc
+kzst:70c1  changed  -> 0d6e  "User tests: input feels sluggish above 60 ms."
+qqxh:02bc  ended  retired
 1 of 3 current, not listed
 ```
 
@@ -378,14 +380,14 @@ A valid anchor needs attention in exactly two cases: the content has a different
 requirement is `rejected` or `retired`. A `draft` is fine, since tests may be written before it
 becomes `active`. Changes to group, labels, `rationale` or links do not affect it.
 
-- The old anchor stays usable. `shall show 3f9a:70c1` still shows the content it stands for.
+- The old anchor stays usable. `shall show kzst:70c1` still shows the content it stands for.
 - The reason for the change comes along, which often settles whether a test has to be adapted.
 - The exit code tells whether anything was reported. A CI job can fail on a mismatch with the
   recorded commit and only warn about news on `main`.
 - At least one anchor is required. Long lists can be read from standard input.
 - `shall` receives a list of anchors and nothing else. It does not know what they are used for.
 
-A bare UUID always means the current state, so a change goes unnoticed. Evidence should therefore
+A bare ID always means the current state, so a change goes unnoticed. Evidence should therefore
 always refer to an anchor.
 
 ### Terms
@@ -508,21 +510,21 @@ A thermostat has to protect the pipes from frost:
 ```
 $ shall init
 $ shall new --text "Below 5 °C room temperature the heating turns on." -m "Pipes must not freeze"
-7c2e:a1f0  draft
+qwjy:a1f0  draft
 $ shall new --text "The sensor is accurate to 1 °C." -m "Data sheet of the chosen part"
-e581:44c7  draft
-$ shall link 7c2e depends-on e581 -m "The threshold relies on the accuracy"
-$ shall modify 7c2e --text "Below 6 °C room temperature the heating turns on." \
+ynrh:44c7  draft
+$ shall link qwjy depends-on ynrh -m "The threshold relies on the accuracy"
+$ shall modify qwjy --text "Below 6 °C room temperature the heating turns on." \
     --status active -m "Leave room for the sensor error"
-7c2e:a1f0 -> 7c2e:d93b  active
+qwjy:a1f0 -> qwjy:d93b  active
 ```
 
 Later a cheaper sensor is chosen, and `shall` names the requirement that depends on it:
 
 ```
-$ shall modify e581 --text "The sensor is accurate to 2 °C." -m "Cheaper part"
-e581:44c7 -> e581:90be  draft
-notice: 7c2e  affected  depends-on e581
+$ shall modify ynrh --text "The sensor is accurate to 2 °C." -m "Cheaper part"
+ynrh:44c7 -> ynrh:90be  draft
+notice: qwjy  affected  depends-on ynrh
 ```
 
 ### Writing
@@ -557,8 +559,8 @@ received 3, sent 2
 - **`shall` reminds.** As long as changes have not been sent, every write command says so:
 
   ```
-  $ shall modify 7c2e --status active -m "Reviewed"
-  7c2e:d93b  active
+  $ shall modify qwjy --status active -m "Reviewed"
+  qwjy:d93b  active
   2 changes not sent, run: shall sync
   ```
 
@@ -568,7 +570,7 @@ received 3, sent 2
 
   ```
   $ shall sync
-  conflict 1 of 1: 7c2e
+  conflict 1 of 1: qwjy
     mine    text  "Below 6 °C room temperature the heating turns on."
     theirs  text  "Below 7 °C room temperature the heating turns on."
   [m]ine, [t]heirs, [e]dit, [q]uit? m
@@ -583,7 +585,7 @@ received 3, sent 2
   decision, if necessary with the final text:
 
   ```
-  $ shall sync --mine 7c2e --text "Below 6.5 °C room temperature the heating turns on." \
+  $ shall sync --mine qwjy --text "Below 6.5 °C room temperature the heating turns on." \
       -m "Compromise after the measurement"
   ```
 
@@ -598,8 +600,8 @@ received 3, sent 2
 ```
 $ shall list
 ID             STATUS  GROUP     LABELS  MODIFIED           TEXT
-30d0da34:9ad4  active  gui:left  hlr     2026-12-26 12:05Z  The start screen shows the temperature.
-738f51c2:07dd  draft   heating   llr     2026-12-24 08:31Z  The sensor is accurate to 1 °C.
+kgxgxtkm:9ad4  active  gui:left  hlr     2026-12-26 12:05Z  The start screen shows the temperature.
+qkrznhwj:07dd  draft   heating   llr     2026-12-24 08:31Z  The sensor is accurate to 1 °C.
 2 requirements
 ```
 
@@ -623,15 +625,15 @@ output says that they exist.
   over time, so other systems should only store complete anchors.
 
 ```
-$ shall show 7c2e --json
+$ shall show qwjy --json
 {
   "current": true,
   "requirement": {
-    "id": "7c2e...", "version": "d93b...", "status": "active",
+    "id": "qwjy...", "version": "d93b...", "status": "active",
     "modified": "2026-12-26T12:05:46Z", "group": ["heating"], "labels": ["hlr"],
     "content": { "text": "Below 6 °C room temperature the heating turns on." },
     "attachment": [],
-    "links": [ { "type": "depends-on", "target": "e581..." } ],
+    "links": [ { "type": "depends-on", "target": "ynrh..." } ],
     "omitted": ["log", "versions"]
   }
 }
@@ -688,8 +690,7 @@ consists of:
 3. **A pilot** of the command `shall`, a single program written in Go that needs nothing but Git. It
    stays in this repository for the time being and exists to find problems in the standard.
 
-Everything in this repository only explains or implements them. The former
-[specification](spec.md) is no longer maintained.
+Everything in this repository only explains or implements them.
 
 ## Open points
 
@@ -704,7 +705,7 @@ Do whatever you want with it, nobody has to be named.
 
 - The pilot and the schemas (`cmd/`, `internal/`, `schema/`) are under the
   [BSD Zero Clause License](LICENSE).
-- The texts (`README.md`, `spec.md`, `foundations.md`) are dedicated to the public domain with
+- The texts (`README.md`, `foundations.md`) are dedicated to the public domain with
   [CC0 1.0](LICENSE-CC0).
 
 The libraries that the pilot uses have their own licenses.

@@ -93,7 +93,7 @@ func reminder(ctx context.Context, git gitx.Repo) (*unsent, error) {
 		return nil, err
 	}
 	// What is in any branch of the origin has been sent, see
-	// 777a5caa-4e5a-4d5b-a7fc-f65d65427067:
+	// qqqtnwttmyntxnvq:
 	// 156123d2e8a7227363d02780e0a71fb9c3f02ef0b3ee40d5d78bd99c9402a0e4.
 	var u unsent
 	u.Unsent, err = git.Count(ctx, "HEAD", "--not", "--glob="+originRefs+"*", "--remotes=origin")

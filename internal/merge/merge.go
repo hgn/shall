@@ -1,5 +1,5 @@
 // Package merge combines two states of a Shall repository requirement by
-// requirement (section 8.5 of the specification).
+// requirement.
 package merge
 
 import (

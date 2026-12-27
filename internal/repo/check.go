@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Finding is an error or a notice of section 7.
+// Finding is an error or a notice of the checks.
 type Finding struct {
 	Code    string   `json:"code"`
 	Message string   `json:"message"`
@@ -27,7 +27,7 @@ func finding(code, message string, ids ...string) Finding {
 			list = append(list, id)
 		}
 	}
-	// See 390be0ce-b420-4807-b6b8-dcbd7b8d0cd5:
+	// See ksgvygwyvmjgrgqp:
 	// e5c08b2f13ed1596041c1a38205bfb6bd98b060208b173bfcb52e69250627b3a.
 	slices.Sort(list)
 	return Finding{Code: code, Message: message, IDs: list}
@@ -111,7 +111,7 @@ func check(snap Tree, keys map[string]string, cache *Cache, partners Resolver) (
 
 // reportedMissing returns the requirements that are not there and that the
 // index or a link says so about. What else follows from that is not reported,
-// see 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+// see mngysqshypmtzvpg:
 // afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
 func (r *Repository) reportedMissing(index []Finding,
 	directories map[string]*directory) map[string]bool {
@@ -148,7 +148,7 @@ func NewFinding(code, message string, ids ...string) Finding {
 }
 
 // A declared group without its parent is a matter of the format, see
-// 00813cea-b293-46dd-ace9-b7649469d310:
+// ggrhkwytvjskpxxw:
 // bea6eff5c705483bc34343853e2ad5c34afd412e61b4e5d67aad82fc0bba561d.
 func (r *Repository) checkConfig() []Finding {
 	var out []Finding
@@ -230,7 +230,7 @@ func logDamaged(found []Finding) bool {
 
 // checkRequirement checks what the files of one requirement say about each
 // other. A cause is reported once, without what follows from it, see
-// 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+// mngysqshypmtzvpg:
 // afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
 func checkRequirement(req *Requirement, bad damage) []Finding {
 	log, diff := checkLog(req, bad)

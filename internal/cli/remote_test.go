@@ -89,7 +89,7 @@ func TestRemote(t *testing.T) {
 		t.Errorf("notices %v", n)
 	}
 	s.fails("was rewritten", "remote", "update", "router")
-	// 6c424574-2fa8-413f-99dd-69c2ebdfe540:78989a239e42ddbf4b3f3a5342e7e7d69de527361eb019b9238c97039bd585bb
+	// pwmjmnqmjztrhkzs:78989a239e42ddbf4b3f3a5342e7e7d69de527361eb019b9238c97039bd585bb
 	for _, other := range []string{"HEAD", "main", "master", router.head() + "~1"} {
 		s.fails("unknown commit", "remote", "update", "router", other)
 	}
@@ -270,7 +270,7 @@ func TestPushAndFetch(t *testing.T) {
 	a.ok("plumbing", "push")
 	b.new("b")
 	b.fails("the origin has news", "plumbing", "push")
-	// 4b87835b-8e3b-4f4f-9199-5ec4dbcc5725:0493e2a34ca245e237bed3312fb25fdb0a74540967afbf36444ac453aa989174
+	// mvrqrknvrykvzmzh:0493e2a34ca245e237bed3312fb25fdb0a74540967afbf36444ac453aa989174
 	if out := b.ok("plumbing", "fetch"); strings.Contains(out, "not sent") {
 		t.Errorf("fetch reminds: %q", out)
 	}

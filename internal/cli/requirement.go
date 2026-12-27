@@ -10,7 +10,7 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// shape says which parts of a requirement object are asked for (section 8.7).
+// shape says which parts of a requirement object are asked for.
 type shape struct {
 	list     bool // as in list, which is shorter than show
 	full     bool // --full
@@ -134,14 +134,14 @@ func requirementObject(r *repo.Repository, req *repo.Requirement, version string
 		}
 	}
 	part("versions", versions, want.versions, len(named) > 1)
-	// See 390be0ce-b420-4807-b6b8-dcbd7b8d0cd5:
+	// See ksgvygwyvmjgrgqp:
 	// e5c08b2f13ed1596041c1a38205bfb6bd98b060208b173bfcb52e69250627b3a.
 	slices.Sort(omitted)
 	o["omitted"] = omitted
 	return o
 }
 
-// extensions is Appendix B read backwards, with the common form of each type.
+// extensions is mediaTypes read backwards, with the common form of each type.
 var extensions = func() map[string]string {
 	out := map[string]string{}
 	for _, ext := range slices.Sorted(maps.Keys(mediaTypes)) {

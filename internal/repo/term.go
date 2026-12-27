@@ -21,7 +21,7 @@ const (
 )
 
 // Longest values of a term in code points, see
-// 2fcb5870-adc7-43ff-8813-b0faa8582d9c:
+// jzwvnrqgtxwqkzzr:
 // e6a861b0d870985d02ba5fe4e34e93108bb07b8dd7fc11d676a4e23d18974d7d.
 const (
 	maxTerm         = 128
@@ -104,19 +104,19 @@ type Glossary struct {
 }
 
 // Fold is the form in which terms and abbreviations are compared, see
-// 70ca17be-dc13-46d5-9ba0-0f77f9711d9d:
+// qgwthqvyxwhkpxnv:
 // f375258b97bd98cb63383dc501950ecfdbc8ec41b475fbd5ed303e84f217f778.
 func Fold(name string) string { return strings.ToLower(name) }
 
 // TermPath returns the file of a term, see
-// 2e79cbd3-cf99-4794-b44d-38670438f107:
+// jyqswvxkwzssqsmm:
 // 81848ebf0a557722538915015f0d2200cd8378521752ef6fca6537ad499a9319.
 func TermPath(term string) string {
 	return fmt.Sprintf("%s/%x.toml", TermsDir, sha256.Sum256([]byte(Fold(term))))
 }
 
 // The rules for the form of the values of a term, see
-// bec73235-c867-4fab-8441-4e291a7f5a32:
+// vywqkjknwrpqztvm:
 // 271a493920f656671f7e9324ad2a8b339c1116886fde85409cb9a7e20a24153f.
 
 // CheckTermName checks a term.
@@ -174,7 +174,7 @@ func (r *Repository) SortedTerms() []*Term {
 
 // FindTerm returns the term that name means: the active one with that term or
 // abbreviation, else the removed one with that term, nil if there is none. See
-// 7f6cd303-04c1-4372-8a13-f81c2552b4c7:
+// qzpwxkgkgmwhkqjt:
 // 90b318e6283c6892bc71729f68647257a3dbc0432db2c9b41c9a326ab9789376.
 func FindTerm(terms []*Term, name string) *Term {
 	name = Fold(name)
@@ -192,7 +192,7 @@ func FindTerm(terms []*Term, name string) *Term {
 }
 
 // checkDuplicates reports names that more than one active term uses, see
-// 53ff3d44-fec5-44fe-aa4b-7793d7a16734:
+// nkzzkxmmzywnmzyt:
 // 81f20fb66b8991d2e19442078eab891cfd234961555786f6db6db3d7c4437d6f.
 func (r *Repository) checkDuplicates() []Finding {
 	used := map[string][]string{} // folded name -> terms, once per use
@@ -228,7 +228,7 @@ func (r *Repository) checkDuplicates() []Finding {
 }
 
 // TermFinding builds a finding about terms, see
-// d1d5541c-1414-46a1-b28c-5018daaf4cea:
+// xhxnnmhwhmhmpthj:
 // 7ee35acd437bc42d69e094b13d8f4c1c0db04dbbc0058e1288cde94b7cd501c5.
 func TermFinding(code, message string, terms ...string) Finding {
 	f := finding(code, message)
@@ -288,7 +288,7 @@ func decodeTerm(path string, data []byte) *termFile {
 	report := func(code, message string) {
 		out.findings = append(out.findings, TermFinding(code, message, term.Term))
 	}
-	// See ce2ae623-6d76-4e28-8150-6ea7ad6c418e:
+	// See wyjtypjkpxqpyjrh:
 	// 189004932390645c7665b7c62f6ca2527c853d3976d622ce9be0639ce0d1acf6.
 	named := t.sound("term") && path == TermPath(term.Term)
 	if t.sound("term") && !named {
@@ -302,7 +302,7 @@ func decodeTerm(path string, data []byte) *termFile {
 		report("format", e)
 	}
 	term.damaged = len(errs) > 0
-	// See 66ecccfb-2b96-4550-995e-0c100deff840:
+	// See ppywwwzvjvspnngs:
 	// e3c41f8e0a81e6b09038d27e8e9636365cd95ed84eaf7bc29b57980f42c06785.
 	if !term.damaged && term.Log[len(term.Log)-1].TermState != term.TermState {
 		report("log-replay", path+": the last log entry does not agree with the term")
@@ -376,14 +376,14 @@ func EncodeTerm(t *Term) []byte {
 	return []byte(w.String())
 }
 
-// The file is the attachment of 3998516f-8ceb-4b0c-9d56-f7473c7f3a18, byte for
+// The file is the attachment of kssrnhpzrwyvvgwx, byte for
 // byte.
 //
 //go:embed default-terms.json
 var defaultTerms []byte
 
 // DefaultTerms returns the terms a new repository starts with, without a log,
-// see 3998516f-8ceb-4b0c-9d56-f7473c7f3a18:
+// see kssrnhpzrwyvvgwx:
 // 7ecd889328179214340e97b3297c95c9836410b8b28f9092b473eb4b482aec18.
 func DefaultTerms() ([]*Term, error) {
 	var described map[string]string

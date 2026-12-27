@@ -43,8 +43,9 @@ A REQUIREMENT
               llr (low-level requirement) and adr (architecture decision)
   x-...       custom fields of this repository
   version     hash of text, formal and all else in "content". Changes only with them.
-  <id>:<version> is an anchor. Use it wherever tests, code or documents refer to a
-  requirement. shall outdated <anchor>... --json tells which are no longer current.
+  <id>:<version> is an anchor, in full or shortened like kgtgtqkm:9ad4. Use the full
+  one wherever tests, code or documents refer to a requirement.
+  To learn which are no longer current: shall outdated <anchor>... --json
 
 LINKS go from one requirement to another and always mean its current state.
   refines     makes the other one more concrete, for example llr refines hlr

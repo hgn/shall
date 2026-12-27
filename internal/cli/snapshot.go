@@ -226,7 +226,7 @@ type affectedView struct {
 }
 
 // diffStates compares a state with another one, or with the commit that is
-// checked out if until is nil. See 4e9b992a-965a-42f9-b150-2684b3149733:
+// checked out if until is nil. See mysvssjtspntjzsh:
 // 6bf0d217d23eb77792bf31257449acb8f279329aa70d5268f4126e1ae782ada1.
 func (in *invocation) diffStates(ctx context.Context, since stateRef, until *stateRef) (
 	*result, error,

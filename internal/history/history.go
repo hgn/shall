@@ -1,5 +1,5 @@
 // Package history compares the logs of a repository from commit to commit,
-// where they may only grow (section 7.1 of the specification).
+// where they may only grow.
 package history
 
 import (
@@ -36,12 +36,12 @@ type Lost struct {
 }
 
 // snapshotsKey stands for snapshots/ among the requirement directories: it too
-// is a set of IDs that may only grow. No UUID looks like it.
+// is a set of IDs that may only grow. No ID of a requirement looks like it.
 const snapshotsKey = repo.SnapshotsDir
 
 // termsKey stands for terms/ in the same way. The IDs of its entries are the
 // file, the term and all values of a log entry, see
-// 0174dd4b-b42c-4d0d-a733-ba478acedb4f:
+// ghqmxxmvvmjwxgxq:
 // 9ca41b91703a79c91c88209c0acde78422d7995251ca80d3a28ddc47b86f74c0.
 const termsKey = repo.TermsDir
 
@@ -245,7 +245,7 @@ func (w *walker) lost(sound []*Commit, s *state) []Lost {
 				continue
 			}
 			// The entries of files that cannot be read are not missing, the
-			// state has its own errors for them. See 450e9791-e64a-4fb6-a0eb-a1f92e332a52:
+			// state has its own errors for them. See mngysqshypmtzvpg:
 			// afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761.
 			if s.unread[id] {
 				continue

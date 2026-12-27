@@ -22,7 +22,7 @@ exit 1
 
 // earlierHooks are the hooks that earlier versions installed. Only a file that
 // is one of them byte for byte may be replaced, see
-// 0d484b02-7b80-4796-9e58-b919947b3d30:
+// gxmrmvgjqvrgqspy:
 // 5181163a7c85eb05207779a9cd1b2194666905e1b2fcb88eed87a8c9e6ca20a7.
 var earlierHooks = []string{
 	`#!/bin/sh
@@ -96,7 +96,7 @@ func renewHook(path string) (err error) {
 // overwrites a hook, and never writes into a hook directory that other
 // repositories may share.
 func (r Repo) InstallHooks(ctx context.Context) ([]string, error) {
-	// See b69b853f-5fe9-4a0d-b840-cd2b8d0d45a1:
+	// See vpsvrnkznzystgxr:
 	// 642717f8f2f3fec2ed89a51f06620ca046e9412fdb515332e578f77ebfc4b22f.
 	super, err := r.line(ctx, "rev-parse", "--show-superproject-working-tree")
 	if err != nil {

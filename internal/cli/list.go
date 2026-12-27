@@ -65,7 +65,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 			if !slices.Contains(r.Config.Labels, label) {
 				return nil, failf("label %q is not declared", label)
 			}
-			// See 8bf1132e-7b5b-4c67-a6bf-811bac17c7f6:
+			// See rvzhhkjyqvnvwpqp:
 			// 25e5dad0276a98b03901e74954d41fa7827d88b14918aabf5388ccc70d8b436f.
 			if slices.Contains(labels, label) {
 				return nil, failf("label %q is given twice", label)
@@ -125,7 +125,7 @@ func runList(ctx context.Context, in *invocation) (*result, error) {
 		}
 	}
 	// So is one that the filters may only drop because of the damage, see
-	// e2bc23e6-dff8-45f6-b764-80ccca76c3e6:
+	// yjvwjkypxzzrnzpq:
 	// c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05.
 	for _, f := range errs {
 		for _, id := range f.IDs {

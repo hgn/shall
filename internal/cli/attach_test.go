@@ -188,27 +188,25 @@ func TestBinaryNotToTerminal(t *testing.T) {
 	}
 }
 
-// The built in table has to be the one of Appendix B.
-func TestMediaTypesOfSpec(t *testing.T) {
+// The built in table is the one of the requirement, quoted here. See
+// nhtgmvjqpthnwzxv:0e7aa9b05b4dd0de64d363577472827e03ebca509043de118783ec9fc72cfd8e.
+func TestMediaTypesByExtension(t *testing.T) {
 	t.Parallel()
-	spec, err := os.ReadFile("../../spec.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, table, _ := strings.Cut(string(spec), "## Appendix B")
-	table, _, _ = strings.Cut(table, "## Appendix C")
+	const list = "png image/png, jpg and jpeg image/jpeg, gif image/gif, webp image/webp, " +
+		"svg image/svg+xml, pdf application/pdf, txt text/plain, md text/markdown, " +
+		"csv text/csv, html text/html, json application/json, mp4 video/mp4, " +
+		"webm video/webm, mp3 audio/mpeg, wav audio/wav, xml application/xml, " +
+		"zip application/zip"
 	want := map[string]string{}
-	for _, line := range strings.Split(table, "\n") {
-		cells := strings.Split(line, "|")
-		if len(cells) != 4 || !strings.Contains(cells[2], "/") {
-			continue
-		}
-		typ := strings.Trim(cells[2], " `")
-		for _, ext := range strings.Split(cells[1], ",") {
-			want["."+strings.Trim(ext, " `")] = typ
+	for _, item := range strings.Split(list, ", ") {
+		words := strings.Fields(item)
+		for _, ext := range words[:len(words)-1] {
+			if ext != "and" {
+				want["."+ext] = words[len(words)-1]
+			}
 		}
 	}
 	if !maps.Equal(want, mediaTypes) {
-		t.Errorf("table %v, spec %v", mediaTypes, want)
+		t.Errorf("table %v, requirement %v", mediaTypes, want)
 	}
 }

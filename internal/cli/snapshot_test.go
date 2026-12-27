@@ -139,7 +139,7 @@ func TestSnapshotStays(t *testing.T) {
 		t.Errorf("filter: %v", ids)
 	}
 	s.fails("did not exist at the snapshot", "show", d, "--snapshot", "v1")
-	s.fails("unknown requirement ID", "show", "ffffffff", "--snapshot", "v1")
+	s.fails("unknown requirement ID", "show", "zzzzzzzz", "--snapshot", "v1")
 	s.fails("usage", "show", a+":0000", "--snapshot", "v1")
 	s.fails("usage", "show", a, "--snapshot", "v1", "--log")
 	s.fails("unknown snapshot", "show", a, "--snapshot", "v9")

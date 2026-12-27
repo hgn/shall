@@ -474,7 +474,7 @@ func (r Repo) Resolve(ctx context.Context, rev string) (string, error) {
 
 // CommitsByID returns the commits whose ID is or starts with id. Nothing else
 // that Git understands counts, no name and no expression, see
-// 6c424574-2fa8-413f-99dd-69c2ebdfe540:
+// pwmjmnqmjztrhkzs:
 // 78989a239e42ddbf4b3f3a5342e7e7d69de527361eb019b9238c97039bd585bb.
 func (r Repo) CommitsByID(ctx context.Context, id string) ([]string, error) {
 	if len(id) < 4 || strings.Trim(id, "0123456789abcdef") != "" {

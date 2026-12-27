@@ -15,13 +15,13 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// 3aef482e-c619-402a-9b36-2bdc5b0af05d:aeced08ea90ad76e141e6512677c672085e137fe380e2b5dd4152542ac993762
+// ktyzmrjywphsgjtv:aeced08ea90ad76e141e6512677c672085e137fe380e2b5dd4152542ac993762
 func TestOutdatedUnknownVersionHasCurrent(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
 	a, anchor := s.new("a")
 	unknown := a + ":" + strings.Repeat("0", 64)
-	nobody := "00000000-0000-4000-8000-000000000000:" + strings.Repeat("0", 64)
+	nobody := "gggggggggggggggg:" + strings.Repeat("0", 64)
 	r := s.json(ExitFindings, "outdated", unknown, nobody)
 	if len(r.Outdated) != 2 {
 		t.Fatalf("outdated: %+v", r.Outdated)
@@ -36,7 +36,7 @@ func TestOutdatedUnknownVersionHasCurrent(t *testing.T) {
 	}
 }
 
-// f4ed3f16-0855-4c2e-8044-86b1be1e0d0c:5226118a454728e8feca16efbfb00ebb3bfaa0eff1cf568ca0cb87cf6a40e0d7
+// zmyxkzhpgrnnwjyg:5226118a454728e8feca16efbfb00ebb3bfaa0eff1cf568ca0cb87cf6a40e0d7
 func TestRecoverListsFilesOnly(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -56,7 +56,7 @@ func TestRecoverListsFilesOnly(t *testing.T) {
 	}
 }
 
-// 3d793ffc-e769-4d7d-bc18-4d35794890b9:e521a672e96228a89f01221986da2493fb772501312beb342e21b83c391de0ea
+// kxqskzzwyqpsxqxw:e521a672e96228a89f01221986da2493fb772501312beb342e21b83c391de0ea
 func TestRemovingUndeclaredFails(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -72,7 +72,7 @@ func TestRemovingUndeclaredFails(t *testing.T) {
 	}
 }
 
-// 8bf1132e-7b5b-4c67-a6bf-811bac17c7f6:25e5dad0276a98b03901e74954d41fa7827d88b14918aabf5388ccc70d8b436f
+// rvzhhkjyqvnvwpqp:25e5dad0276a98b03901e74954d41fa7827d88b14918aabf5388ccc70d8b436f
 func TestLabelGivenTwice(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -83,7 +83,7 @@ func TestLabelGivenTwice(t *testing.T) {
 	s.fails("given twice", "modify", a, "--labels", "llr,llr", "-m", "m")
 }
 
-// 5e657f5b-ce78-4418-b224-18eecc9f5ff8:870e8560f4366ac28aaf2384402e270ebf8960eda00203c63f123f3531bf21b5
+// nypnqznvwyqrmhrj:870e8560f4366ac28aaf2384402e270ebf8960eda00203c63f123f3531bf21b5
 func TestAuthorDateFromEnvironment(t *testing.T) {
 	// Not parallel: Git reads the variable from the environment of the process.
 	t.Setenv("GIT_AUTHOR_DATE", "2001-02-03T04:05:06+01:00")
@@ -101,7 +101,7 @@ func TestAuthorDateFromEnvironment(t *testing.T) {
 	}
 }
 
-// 777a5caa-4e5a-4d5b-a7fc-f65d65427067:156123d2e8a7227363d02780e0a71fb9c3f02ef0b3ee40d5d78bd99c9402a0e4
+// qqqtnwttmyntxnvq:156123d2e8a7227363d02780e0a71fb9c3f02ef0b3ee40d5d78bd99c9402a0e4
 func TestReminderOnNewBranch(t *testing.T) {
 	t.Parallel()
 	tm := newTeam(t, func(a *sandbox) { a.new("a") })
@@ -126,7 +126,7 @@ func TestReminderOnNewBranch(t *testing.T) {
 	}
 }
 
-// cdd5a1b7-337d-4148-b01b-5e595fedce26:a1d8566c421544cd4e1f16a9216604fba5cac60bbfd7ec2b74c18d6ab71a99e6
+// wxxnthvqkkqxhmrg:a1d8566c421544cd4e1f16a9216604fba5cac60bbfd7ec2b74c18d6ab71a99e6
 func TestOnlyWritingAndCheckRemind(t *testing.T) {
 	t.Parallel()
 	tm := newTeam(t, func(a *sandbox) { a.new("a") })
@@ -144,7 +144,7 @@ func TestOnlyWritingAndCheckRemind(t *testing.T) {
 	}
 }
 
-// 6d2db5f9-73fb-42df-8d8c-f0243a8c1c33:0226d63983b32781029d3c9a1196327d718e726f90e663b55d602e86285b02a0
+// pxjxvnzsqkzvjxzx:0226d63983b32781029d3c9a1196327d718e726f90e663b55d602e86285b02a0
 func TestOmittedVersionsAtSnapshot(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -160,7 +160,7 @@ func TestOmittedVersionsAtSnapshot(t *testing.T) {
 	}
 }
 
-// b69b853f-5fe9-4a0d-b840-cd2b8d0d45a1:642717f8f2f3fec2ed89a51f06620ca046e9412fdb515332e578f77ebfc4b22f
+// vpsvrnkznzystgxr:642717f8f2f3fec2ed89a51f06620ca046e9412fdb515332e578f77ebfc4b22f
 func TestNoHooksInSubmodule(t *testing.T) {
 	t.Parallel()
 	outer := initialized(t)
@@ -183,7 +183,7 @@ func TestNoHooksInSubmodule(t *testing.T) {
 	}
 }
 
-// 450e9791-e64a-4fb6-a0eb-a1f92e332a52:afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761
+// mngysqshypmtzvpg:afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761
 func TestOneFindingPerCause(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -279,7 +279,7 @@ func TestOneFindingPerCause(t *testing.T) {
 	}
 }
 
-// 00813cea-b293-46dd-ace9-b7649469d310:bea6eff5c705483bc34343853e2ad5c34afd412e61b4e5d67aad82fc0bba561d
+// ggrhkwytvjskpxxw:bea6eff5c705483bc34343853e2ad5c34afd412e61b4e5d67aad82fc0bba561d
 func TestUndeclaredParentIsFormat(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -293,7 +293,7 @@ func TestUndeclaredParentIsFormat(t *testing.T) {
 	}
 }
 
-// db15bba6-fb00-4691-89f7-c7be9137a32a:6b1c08de121c0dfd3b88e08008f727ca191f933302c2c35d2631448c1088fd58
+// xvhnvvtpzvggpshs:6b1c08de121c0dfd3b88e08008f727ca191f933302c2c35d2631448c1088fd58
 func TestEmptyListsAreLeftOut(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"attachment", "link"} {
@@ -311,7 +311,7 @@ func TestEmptyListsAreLeftOut(t *testing.T) {
 	}
 }
 
-// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b
+// nyvjwhxxthrrrvhg:7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b
 func TestInvalidCommitWithRepairedWorkingTree(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -327,7 +327,7 @@ func TestInvalidCommitWithRepairedWorkingTree(t *testing.T) {
 	}
 }
 
-// 390be0ce-b420-4807-b6b8-dcbd7b8d0cd5:e5c08b2f13ed1596041c1a38205bfb6bd98b060208b173bfcb52e69250627b3a
+// ksgvygwyvmjgrgqp:e5c08b2f13ed1596041c1a38205bfb6bd98b060208b173bfcb52e69250627b3a
 func TestOmittedAndFindingIDsAreSorted(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -355,7 +355,7 @@ func TestOmittedAndFindingIDsAreSorted(t *testing.T) {
 	}
 }
 
-// 9a8a674a-3924-41b0-95f6-f0161df27a12:13885ae64716e7089146670e5036ca6bccac3abf9685cfc403c6b20dbcc5e99a
+// strtpqmtksjmhvgn:13885ae64716e7089146670e5036ca6bccac3abf9685cfc403c6b20dbcc5e99a
 func TestInvalidInputHasNoFindings(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)

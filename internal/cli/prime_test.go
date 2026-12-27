@@ -102,11 +102,11 @@ func TestPrimeCommands(t *testing.T) {
 }
 
 // Anchors:
-// 7a9d97b3-c7ad-47ae-9852-cee3d9cb0b26:
+// qtsxsqvkwqtxqtyr:
 // 2a8288cbda11c780e9df716b80b8c1f4a7fd938860edeece6cc115e3e23c124e
-// 5291724a-020c-4b3f-92f5-66911e6f2a7b:
+// njshqjmtgjgwvkzj:
 // 0333b60f58a5fb82ec9abf01904fc4af531beafcbe30e767a549e257e1eada4d
-// 5ec0efc1-4f86-49f8-a986-107fafd641f1:
+// nywgyzwhmzrpszrs:
 // ad40e7ef49ecb34ac3725d95f1c2ca9ab5623bd382725ad12e02d7c24442eeda
 func TestPrimeRepository(t *testing.T) {
 	t.Parallel()

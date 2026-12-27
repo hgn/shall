@@ -11,7 +11,7 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// e2bc23e6-dff8-45f6-b764-80ccca76c3e6:c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05
+// yjvwjkypxzzrnzpq:c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05
 func TestDamagedRequirementIsNotSilentlyMissing(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -30,7 +30,7 @@ func TestDamagedRequirementIsNotSilentlyMissing(t *testing.T) {
 	}
 }
 
-// e2bc23e6-dff8-45f6-b764-80ccca76c3e6:c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05
+// yjvwjkypxzzrnzpq:c30e7aaccdbcb893416ede61ee98c17375f334701c2f7158528af9e5d5989b05
 func TestDamagedTermsAreReported(t *testing.T) {
 	t.Parallel()
 	for name, harm := range map[string]func(*sandbox){
@@ -73,7 +73,7 @@ func TestDamagedTermsAreReported(t *testing.T) {
 
 // A renamed term file is wrong, but nothing is missing.
 //
-// 450e9791-e64a-4fb6-a0eb-a1f92e332a52:afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761
+// mngysqshypmtzvpg:afb256d8806d5321c4dec8d69393e169402fbb7841810c6d33047a2764677761
 func TestRenamedTermFileIsOneFinding(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
@@ -84,7 +84,7 @@ func TestRenamedTermFileIsOneFinding(t *testing.T) {
 	}
 }
 
-// 0d484b02-7b80-4796-9e58-b919947b3d30:5181163a7c85eb05207779a9cd1b2194666905e1b2fcb88eed87a8c9e6ca20a7
+// gxmrmvgjqvrgqspy:5181163a7c85eb05207779a9cd1b2194666905e1b2fcb88eed87a8c9e6ca20a7
 func TestHooksAreRenewed(t *testing.T) {
 	t.Parallel()
 	const current = "snapshots terms && exit 0"
@@ -148,7 +148,7 @@ func TestHooksAreRenewed(t *testing.T) {
 		}
 		// Neither a failing command nor a link to a file that may be shared.
 		old(s, was)
-		s.fails("unknown", "modify", "ffff", "--text", "a", "-m", "m")
+		s.fails("unknown", "modify", "zzzz", "--text", "a", "-m", "m")
 		if s.read(".git/hooks/pre-commit") != was {
 			t.Error("a failed command renewed the hook")
 		}

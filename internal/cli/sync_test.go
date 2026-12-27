@@ -226,7 +226,7 @@ func TestSyncSeveralConflicts(t *testing.T) {
 	if len(r.Conflicts) != 2 {
 		t.Errorf("%+v", r)
 	}
-	a.fails("there is no conflict", "sync", "--mine", "ffff", "-m", "m")
+	a.fails("there is no conflict", "sync", "--mine", "zzzz", "-m", "m")
 	a.fails("named twice", "sync", "--mine", ids[0], "--theirs", ids[0][:6], "-m", "m")
 	a.fails("exactly one", "sync", "--mine", ids[0], "--theirs", ids[1], "--text", "x", "-m", "m")
 	a.fails("exactly one conflict, there are 2", "sync", "--mine", ids[0], "--text", "x",

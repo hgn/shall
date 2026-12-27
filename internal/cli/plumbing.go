@@ -424,7 +424,7 @@ func runFetch(ctx context.Context, in *invocation) (*result, error) {
 		return nil, rewrittenError(f.rewritten)
 	}
 	res := newResult()
-	// No reminder, see 4b87835b-8e3b-4f4f-9199-5ec4dbcc5725:
+	// No reminder, see mvrqrknvrykvzmzh:
 	// 0493e2a34ca245e237bed3312fb25fdb0a74540967afbf36444ac453aa989174.
 	res.json["commit"] = nil
 	res.printf("fetched %s\n", plural(len(f.incoming), "branch", "branches"))

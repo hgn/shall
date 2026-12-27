@@ -7,7 +7,7 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// 6fc103c9-db48-4e55-b82d-9320b6b71a06:5d2ce2f6d8a1461df7a0ba7a88c525e15b21067fe74d7fc38445992480d3577c
+// pzwhgkwsxvmrynnr:5d2ce2f6d8a1461df7a0ba7a88c525e15b21067fe74d7fc38445992480d3577c
 func TestMergedLog(t *testing.T) {
 	log := func(messages ...string) (out []repo.TermEntry) {
 		for _, m := range messages {

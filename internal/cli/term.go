@@ -92,7 +92,7 @@ func joined(command, action string) string {
 	return command + " " + action
 }
 
-// termTable prints terms as a table, see 53b7a9ae-cc35-40e2-bd71-75a34ac71f8c:
+// termTable prints terms as a table, see nkvqtstywwkngyjx:
 // bf9b3b3208cca005b5982eb5b9a1d29eb471826d93fdf07306be77d04a2365a1.
 func (in *invocation) termTable(res *result, shown []shownTerm) {
 	status := in.has("--all")
@@ -120,7 +120,7 @@ func (in *invocation) termTable(res *result, shown []shownTerm) {
 }
 
 // listTerms lists the own terms first, then those of the partners, see
-// 4aa6402f-8808-4e7e-b5d1-55f18ad7b253:
+// mttpmgjzrrgryqyn:
 // a0472b147040cdb4d197e6794495e16b9d00ec3da5a67b55eb24a164766c7353.
 func (in *invocation) listTerms(ctx context.Context) (*result, error) {
 	r, errs, err := in.loadFiles(ctx, true)
@@ -260,7 +260,7 @@ func (in *invocation) termValue(what, raw string, empty bool,
 }
 
 // changeTerm is add, modify and remove. Each adds one entry to the log, or
-// none if nothing changes, see d3ef72d9-3f0f-42f3-8ad0-22bfe60c460d:
+// none if nothing changes, see xkyzqjxskzgzjzkt:
 // 322e63ee1c4256cd06566ae070403f1749ef6ae5150d5d4cd442a4815fb345fc.
 func (in *invocation) changeTerm(ctx context.Context, action string) (*result, error) {
 	form := map[string]string{"add": termAddForm, "modify": termModifyForm,
@@ -323,7 +323,7 @@ func (in *invocation) changeTerm(ctx context.Context, action string) (*result, e
 		switch action {
 		case "add":
 			// A removed term comes back with what is given now, see
-			// 8783fccd-d2e7-4046-b83d-9c4af2cbdb68:
+			// rqrkzwwxxjyqgmpr:
 			// ee0eaf204db2613d397602f87cab7aca4e336a57e5dcb49d306eef64bdb61d86.
 			t.TermState = repo.TermState{Term: name, Status: repo.TermActive,
 				Description: description, Abbreviation: abbreviation}
@@ -358,7 +358,7 @@ func (in *invocation) changeTerm(ctx context.Context, action string) (*result, e
 }
 
 // changeable returns the own active term that name means, see
-// 765dfd8c-e1ac-41f8-81d0-bf7f9e3b4b90:
+// qpnxzxrwyhtwhzrh:
 // c04dcce30bb261220142eed56b74d9baff08dff0dc1397b1f8713b6af3d69011.
 func changeable(r *repo.Repository, name string) (*repo.Term, error) {
 	t := repo.FindTerm(r.SortedTerms(), name)

@@ -77,7 +77,7 @@ func filterVariable(g *graph, req *repo.Requirement) (map[string]any, error) {
 	content := maps.Clone(req.Content)
 	defaults := map[string]any{"formal": "", "formal-language": "",
 		"attachment": []repo.Attachment{}}
-	// A requirement older than a field has its default (section 3.4).
+	// A requirement older than a field has its default.
 	for name, f := range g.r.ConfigOf(req.ID).Fields {
 		if f.Content && !f.Retired {
 			defaults[name] = f.Default

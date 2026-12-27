@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -192,7 +193,7 @@ func (in *invocation) write(ctx context.Context, message string,
 
 // affected names the requirements that need a second look after a change of
 // those they refine or depend on. This is a notice of write commands, not a
-// finding of section 7.
+// finding of the checks.
 func affected(before, after *repo.Repository) []repo.Finding {
 	found := repo.Affected(before, after)
 	var out []repo.Finding
@@ -250,6 +251,13 @@ func checkClean(ctx context.Context, git gitx.Repo, paths ...string) error {
 		return failf("there are uncommitted changes:\n  %s", changeList(changes))
 	}
 	return nil
+}
+
+// taken reports whether the ID belongs to a requirement of the repository, of a
+// fetched partner or of the running batch.
+func (m *mutation) taken(id string) bool {
+	return m.repo.Lookup(id) != nil || m.batch != nil && slices.ContainsFunc(m.batch.created,
+		func(r *repo.Requirement) bool { return r.ID == id })
 }
 
 // put records the new state of a requirement and appends the log entry that
@@ -332,7 +340,7 @@ func (in *invocation) givenFields() []string {
 
 // assign applies the field options to a requirement. What is invalid in any
 // repository fails here with a message alone, the checks of the result would
-// list errors, see 9a8a674a-3924-41b0-95f6-f0161df27a12:
+// list errors, see strtpqmtksjmhvgn:
 // 13885ae64716e7089146670e5036ca6bccac3abf9685cfc403c6b20dbcc5e99a.
 func (in *invocation) assign(cfg *repo.Config, req *repo.Requirement) error {
 	given := map[string]string{}
@@ -435,12 +443,23 @@ func assignOne(cfg *repo.Config, req *repo.Requirement, name, value string) erro
 	return nil
 }
 
-func newUUID() string {
-	var b [16]byte
-	rand.Read(b[:]) // never fails, see crypto/rand
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+// newID chooses a random ID that nothing has, see
+// grjmxsxskwqmwmpj:
+// ee8c03ceb67bd043caadc1b2469e4140891272acd83cf1e4ebd24942df21817d.
+func newID(random io.Reader, taken func(string) bool) (string, error) {
+	var b [repo.IDLength / 2]byte
+	for {
+		if _, err := io.ReadFull(random, b[:]); err != nil {
+			return "", fmt.Errorf("choose an ID: %w", err)
+		}
+		id := make([]byte, 0, repo.IDLength)
+		for _, c := range b {
+			id = append(id, repo.IDLetters[c>>4], repo.IDLetters[c&0x0f])
+		}
+		if !taken(string(id)) {
+			return string(id), nil
+		}
+	}
 }
 
 // writeResult turns the outcome of a requirement command into output. The text
@@ -547,12 +566,13 @@ func prepareNew(in *invocation) (func(*mutation) error, error) {
 		return nil, failf("usage: shall %s", form)
 	}
 	return func(m *mutation) error {
-		req := &repo.Requirement{
-			ID: newUUID(), Status: "draft", Group: []string{}, Labels: []string{},
-			Fields: map[string]any{}, Content: map[string]any{},
+		id, err := newID(rand.Reader, m.taken)
+		if err != nil {
+			return err
 		}
-		if m.repo.Lookup(req.ID) != nil {
-			return errors.New("the random ID is already in use, try again")
+		req := &repo.Requirement{
+			ID: id, Status: "draft", Group: []string{}, Labels: []string{},
+			Fields: map[string]any{}, Content: map[string]any{},
 		}
 		for name, f := range m.repo.Config.Fields {
 			switch {
@@ -779,7 +799,7 @@ func changeList(changes []gitx.Change) string {
 	return strings.Join(lines, "\n  ")
 }
 
-// See 3d793ffc-e769-4d7d-bc18-4d35794890b9:
+// See kxqskzzwyqpsxqxw:
 // e521a672e96228a89f01221986da2493fb772501312beb342e21b83c391de0ea.
 func notDeclared(kind, name string) error {
 	return failf("%s %q is not declared", kind, name)
@@ -1124,7 +1144,7 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 }
 
 // addDefaultTerms adds the terms of a new repository to the files of init, see
-// 3998516f-8ceb-4b0c-9d56-f7473c7f3a18:
+// kssrnhpzrwyvvgwx:
 // 7ecd889328179214340e97b3297c95c9836410b8b28f9092b473eb4b482aec18.
 func addDefaultTerms(files map[string][]byte, m *mutation) error {
 	terms, err := repo.DefaultTerms()
@@ -1162,7 +1182,7 @@ func extendAttributes(path string) ([]byte, error) {
 }
 
 // writes reports whether the command line is that of a write command in an
-// existing repository, see 54a3da1e-1c14-4bd9-8eb3-f896f488cb7a:
+// existing repository, see nmtkxthyhwhmvxsy:
 // 2b9b92045784cbcbe2be1e85026bfb1d3182aefb5cdb93f58499969fedc112d5.
 // init names its repository itself, see runInit.
 func (in *invocation) writes() bool {

@@ -63,9 +63,9 @@ func (s *sandbox) logMessages(name string) []string {
 	return out
 }
 
-// Anchors: aa173218-0360-480c-9cdf-af7e5fa4ffb6:
+// Anchors: tthqkjhrgkpgrgww:
 // d1f781534ddecd21dca9eaf5175887b40ad8e53c41a2bc1362df5a92abed2a21
-// 6fc103c9-db48-4e55-b82d-9320b6b71a06:
+// pzwhgkwsxvmrynnr:
 // 5d2ce2f6d8a1461df7a0ba7a88c525e15b21067fe74d7fc38445992480d3577c
 func TestTermMerge(t *testing.T) {
 	t.Parallel()
@@ -94,20 +94,20 @@ func TestTermMerge(t *testing.T) {
 	tm.clean(t)
 }
 
-// Anchors: ae0710d7-54f1-4922-abc8-860dad16f59e:
+// Anchors: tygqhgxqnmzhsjjv:
 // 4454b580db056245807ad23281ac4fdc057cccce7d3555ab4a8f46ea85a81e72
-// 713a7e47-436b-4344-8ac5-d9ac7d4b40ee:
+// qhktqymqmkpvkmmt:
 // c206f92bab3222568076ca7cb0c6d5639a99d78b0a60b6f125ef0e87ee2ceb51
-// 621e1835-c44b-409b-905d-9e82f51d03e5:
+// pjhyhrknwmmvgsvg:
 // 4a9174f59176677589c77399a813c8eef3aa565fe99f407a355dcfb924d54d2d
-// 5487a23d-1a4b-4c9c-b41c-2ecdf33f9109:
+// nmrqtjkxhtmvwswm:
 // ffe566ee1ac20ad892c779fd77fe325d1ee10c99070ad0529266447583bea98a
-// 17378f68-4163-4d34-87eb-7364e0800652:
+// hqkqrzprmhpkxkmq:
 // 9911f62d3137b79c0b793cc54394285f7a5a6d1c4d5b859ddefd794b87e58603
-// be774662-f640-426d-86be-fc215e470aa7:
+// vyqqmppjzpmgjpxp:
 // 5e4cf6a7068c42e51733041e8438d37c042e48602b22ca884506e8be5ea7a868
-// 40147a08-e64c-417c-9a6c-ca382d11abce:
-// b26f2ea3b5a2e087b42c9b82784e1bb02ba441c5b884a9dfa27d9f01b9bdd70c
+// mghmqtgrypmwhqwt:
+// 94ac79c766f369d2afede132de2381bfca3246da6d7157c876b5cd5a5fa5ce3f
 func TestTermConflicts(t *testing.T) {
 	t.Parallel()
 	t.Run("decide", func(t *testing.T) {
@@ -195,7 +195,7 @@ func TestTermConflicts(t *testing.T) {
 // A merge in which both sides give one abbreviation to different terms is not
 // possible.
 //
-// Anchor: 53ff3d44-fec5-44fe-aa4b-7793d7a16734:
+// Anchor: nkzzkxmmzywnmzyt:
 // 81f20fb66b8991d2e19442078eab891cfd234961555786f6db6db3d7c4437d6f
 func TestTermMergeDuplicate(t *testing.T) {
 	t.Parallel()
@@ -210,7 +210,7 @@ func TestTermMergeDuplicate(t *testing.T) {
 		strings.TrimSpace(tm.a.git("branch", "--show-current")))
 }
 
-// Anchor: 157765e1-e30a-4785-b793-439ea5c3a078:
+// Anchor: hnqqpnyhykgtqrnq:
 // ba2bb9c8a197d1934e93e24deddc0a3c8ba9e7a160d88b3114f1545212c897d3
 func TestTermSyncRefusesVanished(t *testing.T) {
 	t.Parallel()
@@ -222,7 +222,7 @@ func TestTermSyncRefusesVanished(t *testing.T) {
 	tm.refuses(tm.a, "not sound", "sync")
 }
 
-// Anchor: 621e1835-c44b-409b-905d-9e82f51d03e5:
+// Anchor: pjhyhrknwmmvgsvg:
 // 4a9174f59176677589c77399a813c8eef3aa565fe99f407a355dcfb924d54d2d
 func TestTermTerminal(t *testing.T) {
 	t.Parallel()

@@ -37,7 +37,7 @@ type termOption struct {
 }
 
 // decided holds the decisions of both kinds, see
-// 621e1835-c44b-409b-905d-9e82f51d03e5:
+// pjhyhrknwmmvgsvg:
 // 4a9174f59176677589c77399a813c8eef3aa565fe99f407a355dcfb924d54d2d.
 type decided struct {
 	requirements map[string]merge.Decision
@@ -91,7 +91,7 @@ func (in *invocation) decisions() (*deciding, error) {
 			d.options[id] = i == 1
 		}
 	}
-	// See 713a7e47-436b-4344-8ac5-d9ac7d4b40ee:
+	// See qhktqymqmkpvkmmt:
 	// c206f92bab3222568076ca7cb0c6d5639a99d78b0a60b6f125ef0e87ee2ceb51.
 	for i, option := range []string{"--mine-term", "--theirs-term"} {
 		for _, raw := range in.repeated[option] {
@@ -328,7 +328,7 @@ func reportConflicts(res *result, p *plan, trial *merge.Result, command, note st
 		ids = append(ids, short)
 		res.printf("conflict: %s\n%s", short, differences(p, c))
 	}
-	// See 5487a23d-1a4b-4c9c-b41c-2ecdf33f9109:
+	// See nmrqtjkxhtmvwswm:
 	// ffe566ee1ac20ad892c779fd77fe325d1ee10c99070ad0529266447583bea98a.
 	for _, c := range trial.TermConflicts {
 		terms = append(terms, map[string]any{"mine": termObject(c.Mine, "", false),

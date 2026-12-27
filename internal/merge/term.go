@@ -38,7 +38,7 @@ func mergeTerms(in Input, res *Result) error {
 			p := repo.TermPath(term.Term)
 			res.Files[p] = s.Files[p]
 		}
-		// See aa173218-0360-480c-9cdf-af7e5fa4ffb6:
+		// See tthqkjhrgkpgrgww:
 		// d1f781534ddecd21dca9eaf5175887b40ad8e53c41a2bc1362df5a92abed2a21.
 		switch {
 		case t == nil || m != nil && contains(m.Log, t.Log):
@@ -59,7 +59,7 @@ func mergeTerms(in Input, res *Result) error {
 			}
 			res.Files[repo.TermPath(merged.Term)] = repo.EncodeTerm(merged)
 		default:
-			// See ae0710d7-54f1-4922-abc8-860dad16f59e:
+			// See tygqhgxqnmzhsjjv:
 			// 4454b580db056245807ad23281ac4fdc057cccce7d3555ab4a8f46ea85a81e72.
 			res.TermConflicts = append(res.TermConflicts, TermConflict{key, m, t})
 			d, decided := in.TermDecisions[key]
@@ -101,7 +101,7 @@ func contains(log, other []repo.TermEntry) bool {
 
 // mergedLog puts the common beginning first, then what remains of the own side,
 // then what the other side has that is not there yet, see
-// 6fc103c9-db48-4e55-b82d-9320b6b71a06:
+// pzwhgkwsxvmrynnr:
 // 5d2ce2f6d8a1461df7a0ba7a88c525e15b21067fe74d7fc38445992480d3577c.
 func mergedLog(mine, theirs []repo.TermEntry) []repo.TermEntry {
 	out := slices.Clone(mine)

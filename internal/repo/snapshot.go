@@ -190,15 +190,21 @@ func (f frozenFiles) decode(data []byte) (*Config, []string) {
 	return got.config, got.errs
 }
 
-// isHash and isUUID are hashPattern and uuidPattern for the lines of refs.txt,
+// isHash and isID are hashPattern and idPattern for the lines of refs.txt,
 // of which every command reads all: with many snapshots, matching them by
 // regular expression took most of its time.
 func isHash(s string) bool { return len(s) == 64 && isHex(s) }
 
-func isUUID(s string) bool {
-	return len(s) == 36 && s[8] == '-' && s[13] == '-' && s[18] == '-' && s[23] == '-' &&
-		s[14] == '4' && strings.IndexByte("89ab", s[19]) >= 0 &&
-		isHex(s[:8]) && isHex(s[9:13]) && isHex(s[14:18]) && isHex(s[19:23]) && isHex(s[24:])
+func isID(s string) bool {
+	if len(s) != IDLength {
+		return false
+	}
+	for i := range len(s) {
+		if strings.IndexByte(IDLetters, s[i]) < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func isHex(s string) bool {
@@ -222,10 +228,10 @@ func decodeRefs(data []byte, where string, errs *[]string) []Ref {
 		anchor, entry, ok := strings.Cut(line, " ")
 		id, version, ok2 := strings.Cut(anchor, ":")
 		switch {
-		case !ok || !ok2 || !isUUID(id) || !isHash(version) || !isHash(entry):
+		case !ok || !ok2 || !isID(id) || !isHash(version) || !isHash(entry):
 			if !malformed {
 				*errs = append(*errs, fmt.Sprintf(
-					"%s: line %d is not \"<uuid>:<version> <entry id>\"", where, number))
+					"%s: line %d is not \"<id>:<version> <entry id>\"", where, number))
 			}
 			malformed = true
 			continue

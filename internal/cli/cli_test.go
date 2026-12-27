@@ -252,8 +252,8 @@ func TestThermostat(t *testing.T) {
 		t.Errorf("outdated -: %q", out)
 	}
 	s.git("branch", "old", "HEAD~3")
-	r = s.json(ExitFindings, "outdated", "--branch", "old", "ffffffff:ffff")
-	if got := r.Outdated[0]; got.Results[0] != "unknown" || got.Anchor != "ffffffff:ffff" {
+	r = s.json(ExitFindings, "outdated", "--branch", "old", "zzzzzzzz:ffff")
+	if got := r.Outdated[0]; got.Results[0] != "unknown" || got.Anchor != "zzzzzzzz:ffff" {
 		t.Errorf("unknown: %+v", got)
 	}
 	s.fails("bare ID", "outdated", frost)
@@ -600,7 +600,7 @@ func TestPartnerIsNotIgnored(t *testing.T) {
 		t.Errorf("modify: %+v", r)
 	}
 	// A link that cannot be resolved because of it is refused.
-	const unknown = "0123abcd-0000-4000-8000-000000000000"
+	const unknown = "ghjktvwxgggggggg"
 	s.fails("missing", "link", a, "refines", unknown, "-m", "m")
 	s.stdin = "link " + a + " refines " + unknown + "\n"
 	s.fails("missing", "plumbing", "apply", "-m", "m")
@@ -618,7 +618,7 @@ func TestUnknownSpecVersion(t *testing.T) {
 func TestAmbiguousPrefix(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)
-	ids := []string{"abcd0000-0000-4000-8000-000000000001", "abcd0000-0000-4000-8000-000000000002"}
+	ids := []string{"tvwxgggggggggggg", "tvwxgggggggggggh"}
 	heads := map[string]string{}
 	for _, id := range ids {
 		r := &repo.Requirement{ID: id, Status: "draft", Group: []string{}, Labels: []string{},
@@ -635,8 +635,8 @@ func TestAmbiguousPrefix(t *testing.T) {
 	s.write(repo.IndexFile, string(repo.EncodeIndex(heads)))
 	s.git("add", ".")
 	s.git("commit", "-qm", "two")
-	s.fails("ambiguous requirement ID \"abcd\"", "show", "abcd")
-	s.fails(ids[1], "outdated", "abcd0000:0000")
+	s.fails("ambiguous requirement ID \"tvwx\"", "show", "tvwx")
+	s.fails(ids[1], "outdated", "tvwxgggg:0000")
 	if out := s.ok("list"); !strings.Contains(out, ids[0]+":") {
 		t.Errorf("short IDs are not unique: %q", out)
 	}

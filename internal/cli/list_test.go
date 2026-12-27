@@ -136,12 +136,7 @@ func TestListWidth(t *testing.T) {
 func (s *sandbox) twin(id string, same int) string {
 	s.t.Helper()
 	other := []byte(id)
-	for i := same; i < len(other); i++ {
-		if other[i] != '-' && i != 14 && i != 19 {
-			other[i] = "0123456789abcdef"[(strings.IndexByte("0123456789abcdef", other[i])+1)%16]
-			break
-		}
-	}
+	other[same] = repo.IDLetters[(strings.IndexByte(repo.IDLetters, other[same])+1)%16]
 	twin := string(other)
 	if err := os.CopyFS(s.dir+"/requirements/"+twin,
 		os.DirFS(s.dir+"/requirements/"+id)); err != nil {
@@ -187,7 +182,7 @@ func TestShortForms(t *testing.T) {
 	a, _ := s.new("a")
 	b, _ := s.new("b")
 	anchors := func(out string) (ids, versions []int) {
-		for _, m := range regexp.MustCompile(`(?m)^([0-9a-f-]+):([0-9a-f]+) `).
+		for _, m := range regexp.MustCompile(`(?m)^([g-z]+):([0-9a-f]+) `).
 			FindAllStringSubmatch(out, -1) {
 			ids, versions = append(ids, len(m[1])), append(versions, len(m[2]))
 		}
@@ -198,27 +193,26 @@ func TestShortForms(t *testing.T) {
 		t.Errorf("%v %v", ids, versions)
 	}
 
-	// The ninth character is a hyphen, a prefix goes past it. All IDs of one
-	// output are equally long.
+	// All IDs of one output are equally long.
 	twin := s.twin(a, 8)
 	out := s.ok("list")
-	if ids, _ := anchors(out); !slices.Equal(ids, []int{10, 10, 10}) {
+	if ids, _ := anchors(out); !slices.Equal(ids, []int{9, 9, 9}) {
 		t.Errorf("%v\n%s", ids, out)
 	}
 	for _, id := range []string{a, b, twin} {
-		if !strings.Contains(out, id[:10]+":") {
-			t.Errorf("%s lacks %s", out, id[:10])
+		if !strings.Contains(out, id[:9]+":") {
+			t.Errorf("%s lacks %s", out, id[:9])
 		}
 	}
 	// Only what the output names counts.
 	if out := s.ok("show", b); !strings.HasPrefix(out, b[:8]+":") {
 		t.Errorf("%s", out)
 	}
-	if out := s.ok("show", a); !strings.HasPrefix(out, a[:10]+":") {
+	if out := s.ok("show", a); !strings.HasPrefix(out, a[:9]+":") {
 		t.Errorf("%s", out)
 	}
 	s.fails("ambiguous", "show", a[:8])
-	s.ok("show", a[:10])
+	s.ok("show", a[:9])
 
 	first, second := collision(t)
 	c, _ := s.new(first)
@@ -338,7 +332,7 @@ func TestFilter(t *testing.T) {
 }
 
 // Finding messages and the conflict dialog are output too: with two IDs that
-// share nine characters, all short forms they print are longer.
+// share eight characters, all short forms they print are longer.
 func TestShortFormsInMessagesAndDialog(t *testing.T) {
 	t.Parallel()
 	var a, twin, c string
@@ -351,9 +345,9 @@ func TestShortFormsInMessagesAndDialog(t *testing.T) {
 	})
 	s := tm.a
 	s.ok("modify", c, "--text", "c2", "-m", "m")
-	// The notice about c names a, which needs 10 characters.
+	// The notice about c names a, which needs 9 characters.
 	r := s.json(ExitOK, "modify", a, "--text", "a2", "-m", "m")
-	if len(r.Notices) == 0 || !strings.Contains(r.Notices[0].Message, "refines "+a[:10]) {
+	if len(r.Notices) == 0 || !strings.Contains(r.Notices[0].Message, "refines "+a[:9]) {
 		t.Errorf("%+v", r.Notices)
 	}
 	s.ok("modify", a, "--status", "retired", "-m", "m")
@@ -362,7 +356,7 @@ func TestShortFormsInMessagesAndDialog(t *testing.T) {
 		t.Error("no notices")
 	}
 	for _, n := range r.Notices {
-		if !regexp.MustCompile(`^refines [0-9a-f-]{10}, which is retired$`).
+		if !regexp.MustCompile(`^refines [g-z]{9}, which is retired$`).
 			MatchString(n.Message) || strings.ContainsRune(n.Message, 0) {
 			t.Errorf("%q", n.Message)
 		}
@@ -379,14 +373,14 @@ func TestShortFormsInMessagesAndDialog(t *testing.T) {
 	}
 	s.ok("sync")
 	code, out := tm.b.terminal(&typist{answers: []string{"q"}})
-	if code != ExitFindings || !strings.Contains(out, ": "+min(twin, c)[:10]+"\n") ||
+	if code != ExitFindings || !strings.Contains(out, ": "+min(twin, c)[:9]+"\n") ||
 		strings.ContainsRune(out, 0) {
 		t.Errorf("%d %q", code, out)
 	}
 	_, out, _ = tm.b.run("sync")
 	for _, id := range []string{twin, c} {
-		if !strings.Contains(out, "conflict: "+id[:10]+"\n") {
-			t.Errorf("%q lacks %s", out, id[:10])
+		if !strings.Contains(out, "conflict: "+id[:9]+"\n") {
+			t.Errorf("%q lacks %s", out, id[:9])
 		}
 	}
 }

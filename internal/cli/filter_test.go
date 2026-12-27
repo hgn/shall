@@ -11,7 +11,7 @@ import (
 	"github.com/hgn/shall/internal/repo"
 )
 
-// The examples of the table in section 8.3.
+// Examples of the filter options.
 func TestFilterExamples(t *testing.T) {
 	s := initialized(t)
 	s.ok("label", "add", "hlr")
