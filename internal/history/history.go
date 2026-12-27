@@ -23,17 +23,27 @@ type Objects interface {
 }
 
 // Lost names what a state lacks compared with another one: log entries of a
-// requirement, or snapshots.
+// requirement or of a term, or snapshots.
 type Lost struct {
 	ID        string   // of the requirement, empty for snapshots
 	Missing   bool     // the requirement is not there at all
 	Entries   []string // log entry IDs
 	Snapshots []string // their directory names
+
+	// Term is set for a term, TermEntries is then the number of log entries.
+	Term        string
+	TermEntries int
 }
 
 // snapshotsKey stands for snapshots/ among the requirement directories: it too
 // is a set of IDs that may only grow. No UUID looks like it.
 const snapshotsKey = repo.SnapshotsDir
+
+// termsKey stands for terms/ in the same way. The IDs of its entries are the
+// file, the term and all values of a log entry, see
+// 0174dd4b-b42c-4d0d-a733-ba478acedb4f:
+// 9ca41b91703a79c91c88209c0acde78422d7995251ca80d3a28ddc47b86f74c0.
+const termsKey = repo.TermsDir
 
 // state is what the files of one commit hold. Commits with the same files share
 // it.
@@ -43,6 +53,9 @@ type state struct {
 	keys   map[string]string
 	// unread names the requirements whose files are there but cannot be read.
 	unread map[string]bool
+	// terms names the files in terms/, the value is set for one that is there
+	// but cannot be read.
+	terms map[string]bool
 }
 
 // Commit is the verdict on one commit.
@@ -241,6 +254,20 @@ func (w *walker) lost(sound []*Commit, s *state) []Lost {
 					continue
 				}
 				seen[lack{id, e}] = true
+				if id == termsKey {
+					file, rest, _ := strings.Cut(w.ids[e], "\x00")
+					name, _, _ := strings.Cut(rest, "\x00")
+					unread, there := s.terms[file]
+					if unread {
+						continue
+					}
+					at := id + "/" + file
+					if found[at] == nil {
+						found[at] = &Lost{Term: name, Missing: !there}
+					}
+					found[at].TermEntries++
+					continue
+				}
 				if found[id] == nil {
 					found[id] = &Lost{ID: id, Missing: !present}
 				}
@@ -273,7 +300,7 @@ func (h *History) Entries(id string) []string {
 // IDs returns the requirements of the head.
 func (h *History) IDs() []string {
 	return slices.DeleteFunc(slices.Collect(maps.Keys(h.Head.state.keys)),
-		func(id string) bool { return id == snapshotsKey })
+		func(id string) bool { return id == snapshotsKey || id == termsKey })
 }
 
 // LostBy reports what a new commit on top of the head with the files of target
@@ -373,7 +400,8 @@ func (w *walker) state(tree string) (*state, error) {
 
 	w.oldBlobs, w.blobs = w.blobs, map[string][]byte{}
 	w.oldTrees, w.trees = w.trees, map[string][]entry{}
-	s := &state{keys: map[string]string{}, unread: map[string]bool{}}
+	s := &state{keys: map[string]string{}, unread: map[string]bool{},
+		terms: map[string]bool{}}
 	snap := repo.Tree{}
 	keys := map[string]string{}
 	for _, e := range files {
@@ -401,6 +429,16 @@ func (w *walker) state(tree string) (*state, error) {
 			}
 			s.keys[snapshotsKey] = snapshotsKey + " " + e.id
 		}
+		if e.name == repo.TermsDir && e.mode == "40000" {
+			files, err := w.tree(e.id)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range files {
+				keys[e.name+"/"+f.name] = f.id
+			}
+			s.keys[termsKey] = termsKey + " " + e.id
+		}
 		if err := w.add(snap, e.name, e); err != nil {
 			return nil, err
 		}
@@ -426,7 +464,7 @@ func (w *walker) state(tree string) (*state, error) {
 			}
 		}
 		for id := range s.keys {
-			if id == snapshotsKey || snap[repo.RequirementPath(id)] == nil {
+			if id == snapshotsKey || id == termsKey || snap[repo.RequirementPath(id)] == nil {
 				continue
 			}
 			req := r.Requirements[id]
@@ -434,6 +472,7 @@ func (w *walker) state(tree string) (*state, error) {
 				s.unread[id] = true
 			}
 		}
+		w.readTerms(s, snap, r)
 		if key := s.keys[snapshotsKey]; key != "" {
 			if _, known := w.entries[key]; !known {
 				ids := make([]string, len(r.Snapshots))
@@ -446,6 +485,28 @@ func (w *walker) state(tree string) (*state, error) {
 	}
 	w.states[signature] = s
 	return s, nil
+}
+
+// readTerms records the log entries of the terms of a state.
+func (w *walker) readTerms(s *state, snap repo.Tree, r *repo.Repository) {
+	var ids []string
+	for _, t := range r.SortedTerms() {
+		file := repo.TermPath(t.Term)
+		s.terms[file] = !t.Sound()
+		for _, e := range t.Log {
+			ids = append(ids, file+"\x00"+e.Term+"\x00"+e.Key())
+		}
+	}
+	for p := range snap {
+		if _, read := s.terms[p]; !read && strings.HasPrefix(p, repo.TermsDir+"/") {
+			s.terms[p] = true
+		}
+	}
+	if key := s.keys[termsKey]; key != "" {
+		if _, known := w.entries[key]; !known {
+			w.entries[key] = w.number(ids)
+		}
+	}
 }
 
 func (w *walker) number(ids []string) []uint32 {

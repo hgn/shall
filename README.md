@@ -21,8 +21,8 @@ requirements.
 
 1. **Small, exact core.** Only what is needed to connect and trace requirements across independent
    systems is fixed. Everything else is left to the project.
-2. **One job.** Shall knows requirements and the relations between them. Tests, code and tickets
-   belong to other tools. They point to requirements, never the other way.
+2. **One job.** Shall knows requirements, the relations between them and the terms they use. Tests,
+   code and tickets belong to other tools. They point to requirements, never the other way.
    Whether a requirement is implemented or tested is therefore not recorded here, and neither is the
    address of a system that knows.
 3. **Deterministic.** The same repository state always gives the same result, without a model.
@@ -282,8 +282,10 @@ Requirements live in a **dedicated Git repository** with a fixed layout.
 - `shall.index` lists every requirement with its latest log entry. A requirement that was deleted,
   or a log that was cut off, is noticed immediately.
 - `snapshots/` holds frozen states of all requirements, see below.
+- `terms/` holds the glossary, see below.
 - Every copy can be changed independently, and `shall sync` brings the copies together. Only if two
-  copies changed the same requirement, someone has to decide, and the decision goes into the log.
+  copies changed the same requirement or term, someone has to decide, and the decision goes into
+  the log.
 - A project that uses the requirements records the commit it relies on, in a small file or by
   including the repository as a Git submodule. It moves to a newer state only on purpose.
 
@@ -386,6 +388,44 @@ becomes `active`. Changes to group, labels, `rationale` or links do not affect i
 A bare UUID always means the current state, so a change goes unnoticed. Evidence should therefore
 always refer to an anchor.
 
+### Terms
+
+A project uses words that only its own people understand. If their meaning is written down nowhere,
+an AI agent guesses. So the repository has a glossary for terms, abbreviations and keywords:
+
+```
+$ shall term add "Left main system" --abbreviation LMS \
+    --description "The left one of the two main hydraulic systems of the aircraft." \
+    -m "New colleagues keep asking"
+$ shall term show LMS
+term:         Left main system
+abbreviation: LMS
+status:       active
+modified:     2026-12-27 17:05Z
+description:  The left one of the two main hydraulic systems of the aircraft.
+```
+
+**A new repository already contains MUST, MUST NOT, SHOULD, SHOULD NOT and MAY.** They only have
+their special meaning in capital letters, and each one only counts for the statement it is used in,
+since a requirement can contain several. Whoever has to choose between MUST and SHOULD thinks about
+how binding a statement really is, and a clear MUST is easier to test. They are ordinary terms: a
+project that prefers other words changes or removes them.
+
+- **A term explains, it never requires.** What has to hold is a requirement. "Overheating means that
+  the device is too hot for safe operation" is a term, "above 80 °C the device turns off" is not.
+  Otherwise a change of a description would silently change every requirement that uses the word.
+- **One term, one meaning.** Upper and lower case make no difference, and an abbreviation belongs to
+  a single term. `shall term show LMS` finds the entry too.
+- **The glossary only grows.** `shall term remove` marks an entry as removed. It stays in the file
+  together with its log, so older texts can still be understood. Terms are not part of snapshots.
+- **Short on purpose.** A term has at most 128 characters, a description at most 512, plain text in
+  one line.
+- **Agents are told.** `shall prime` says how many terms there are and how to read them. An agent
+  proposes a missing term, a person decides.
+
+`shall` does not look for terms in requirements. A search would miss "systems" when the term is
+"system", and an answer that is only right most of the time is worse than none.
+
 ### Federation
 
 Several requirements repositories can be connected, for example to build a system out of products.
@@ -399,6 +439,8 @@ commit = "a91f..."
 ```
 
 - Requirements of a partner are read-only.
+- The terms of a partner are visible and marked with its name. Its requirements are read with its
+  terms, since the same word can have a different meaning there.
 - Products do not know the systems they are used in. The system adds its own requirement that
   `refines` the system goal and `depends-on` the requirement of the product.
 - If partners rely on different versions of the same requirement, `shall` reports it and does not
@@ -431,6 +473,7 @@ building blocks behind that are available as `shall plumbing` for programs and s
 | | `shall group`, `shall label` | List and declare groups and labels |
 | | `shall field` | List and declare custom fields |
 | | `shall snapshot` | List snapshots, or take one with `new` |
+| | `shall term` | List terms, show one with `show`, change them with `add`, `modify` and `remove` |
 | | `shall recover` | Return an invalid repository to its last valid state |
 | Exchange | `shall clone <url>` | Copy a repository |
 | | `shall sync` | Exchange changes with the others |

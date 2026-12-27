@@ -34,7 +34,7 @@ func runPrime(ctx context.Context, in *invocation) (*result, error) {
 		return res, nil
 	}
 	res.printf("THIS REPOSITORY\n")
-	r, errs, _, err := loadWorktree(ctx, git)
+	r, errs, _, err := loadWorktree(ctx, git, true)
 	// A partner that has not been fetched does not stop any work.
 	if stop, _ := blocking(errs); err != nil || len(stop) > 0 {
 		res.printf("  The repository is invalid, run shall check --json to see why.\n")
@@ -88,5 +88,24 @@ func primeRepository(res *result, r *repo.Repository) {
 		}
 		res.printf(": %s", strings.Join(parts, ", "))
 	}
-	res.printf(". %s.\n", plural(len(r.Snapshots), "snapshot", "snapshots"))
+	res.printf(". %s. ", plural(len(r.Snapshots), "snapshot", "snapshots"))
+
+	own, theirs := 0, 0
+	for _, t := range r.Terms {
+		if t.Active() {
+			own++
+		}
+	}
+	for _, g := range r.PartnerTerms {
+		for _, t := range g.Terms {
+			if t.Active() {
+				theirs++
+			}
+		}
+	}
+	res.printf("%s", plural(own, "term", "terms"))
+	if theirs > 0 {
+		res.printf(", %s of partners", plural(theirs, "term", "terms"))
+	}
+	res.printf(".\n")
 }

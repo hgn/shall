@@ -95,6 +95,13 @@ func listed(items []string) string {
 
 // describeLost names what a state lacks compared with another one.
 func describeLost(h *history.History, l history.Lost) string {
+	if l.Term != "" {
+		entries := plural(l.TermEntries, "log entry", "log entries")
+		if l.Missing {
+			return fmt.Sprintf("the term %q is missing with %s", l.Term, entries)
+		}
+		return fmt.Sprintf("the log of the term %q lacks %s", l.Term, entries)
+	}
 	if len(l.Snapshots) > 0 {
 		what := "snapshot " + l.Snapshots[0] + " is"
 		if len(l.Snapshots) > 1 {
@@ -128,7 +135,7 @@ func newFinding(code, message string, ids ...string) repo.Finding {
 
 // commitErrors returns what makes a commit invalid by itself. The history does
 // not report that a second time, see 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:
-// 6511ab4b721ff49c82bf570cbcc09d9e947893001c464323508566fb6074b8f0.
+// 7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b.
 func commitErrors(ctx context.Context, git gitx.Repo, commit string) ([]repo.Finding, error) {
 	snap, err := git.Tree(ctx, commit, repo.Files...)
 	if err != nil {
@@ -143,6 +150,14 @@ func commitErrors(ctx context.Context, git gitx.Repo, commit string) ([]repo.Fin
 	return errs, err
 }
 
+// lostFinding is the error history about one thing that is missing.
+func lostFinding(h *history.History, l history.Lost) repo.Finding {
+	if l.Term != "" {
+		return repo.TermFinding("history", describeLost(h, l), l.Term)
+	}
+	return newFinding("history", describeLost(h, l), l.ID)
+}
+
 // historyFindings turns the verdicts into the findings of 7.1. A current commit
 // that only has errors of its own yields none, see commitErrors.
 func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
@@ -152,10 +167,10 @@ func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 		return nil, nil // nothing of Shall has been committed
 	} else if !head.Sound {
 		for _, l := range head.Lost {
-			errs = append(errs, newFinding("history", describeLost(h, l), l.ID))
+			errs = append(errs, lostFinding(h, l))
 		}
 	} else {
-		var commits, ids []string
+		var commits, ids, terms []string
 		for _, c := range slices.Backward(h.Order) {
 			if c.Sound || c.Ignored {
 				continue
@@ -165,6 +180,9 @@ func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 				if l.ID != "" && !slices.Contains(ids, l.ID) {
 					ids = append(ids, l.ID)
 				}
+				if l.Term != "" && !slices.Contains(terms, l.Term) {
+					terms = append(terms, l.Term)
+				}
 			}
 		}
 		if len(commits) > 0 {
@@ -172,9 +190,13 @@ func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 			if len(commits) == 1 {
 				verb = "is"
 			}
-			notices = append(notices, newFinding("history-repaired",
+			n := newFinding("history-repaired",
 				fmt.Sprintf("%s %s not sound: %s", plural(len(commits), "earlier commit",
-					"earlier commits"), verb, listed(commits)), ids...))
+					"earlier commits"), verb, listed(commits)), ids...)
+			if slices.Sort(terms); len(terms) > 0 {
+				n.Terms = terms
+			}
+			notices = append(notices, n)
 		}
 	}
 	if h.Incomplete {

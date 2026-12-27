@@ -23,12 +23,19 @@ const (
 	logFile         = "log.toml"
 	versionsDir     = "versions"
 	SnapshotsDir    = "snapshots"
+	TermsDir        = "terms"
 	metaFile        = "meta.toml"
 	refsFile        = "refs.txt"
 )
 
 // Files are the paths of everything the format consists of.
-var Files = []string{ConfigFile, IndexFile, AttributesFile, RequirementsDir, SnapshotsDir}
+var Files = []string{ConfigFile, IndexFile, AttributesFile, RequirementsDir, SnapshotsDir,
+	TermsDir}
+
+// RequirementFiles are Files without the terms, which what only deals with
+// requirements does not have to read.
+var RequirementFiles = []string{ConfigFile, IndexFile, AttributesFile, RequirementsDir,
+	SnapshotsDir}
 
 // DateFormat is the form of a log date inside the hash.
 const DateFormat = "2006-01-02T15:04:05Z"
@@ -224,6 +231,10 @@ type Repository struct {
 	// Foreign holds the requirements that only partners have. They are
 	// read-only.
 	Foreign map[string]*Foreign
+	// Terms are the own ones by the folded form of their term, PartnerTerms
+	// those of the partners in the order in which partners are searched.
+	Terms        map[string]*Term
+	PartnerTerms []Glossary
 	// Snapshots are those that can be read, the newest first.
 	Snapshots []*Snapshot
 	// incomplete is set if a partner is missing, so that an unknown link target
@@ -242,7 +253,8 @@ type Foreign struct {
 // External is what the partners of a repository contribute to the checks.
 type External struct {
 	Foreign map[string]*Foreign
-	Errors  []Finding // partners that have not been fetched
+	Terms   []Glossary // in the order in which partners are searched
+	Errors  []Finding  // partners that have not been fetched
 	Notices []Finding
 }
 

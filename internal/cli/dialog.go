@@ -201,16 +201,10 @@ func editorFile(id string, c merge.Conflict) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Both sides changed %s. Keep what shall stay under each heading and\n"+
 		"# remove the markers. Links and attachments can only be kept or removed.\n", id)
-	block := func(mine, theirs []string) {
-		for _, l := range slices.Concat([]string{markMine}, mine, []string{markMiddle}, theirs,
-			[]string{markTheirs}) {
-			b.WriteString(l + "\n")
-		}
-	}
 	mine, theirs := values(c.Mine), values(c.Theirs)
 	for _, name := range differing(mine, theirs) {
 		fmt.Fprintf(&b, "%s%s\n", heading, name)
-		block(lines(mine[name]), lines(theirs[name]))
+		block(&b, lines(mine[name]), lines(theirs[name]))
 	}
 	for _, l := range lists(c.Mine, c.Theirs, fileHashes(c.Mine, c.Theirs)) {
 		if sameSet(l.mine, l.theirs) {
@@ -233,9 +227,60 @@ func editorFile(id string, c merge.Conflict) string {
 		for _, line := range common {
 			b.WriteString(line + "\n")
 		}
-		block(onlyMine, onlyTheirs)
+		block(&b, onlyMine, onlyTheirs)
 	}
 	return b.String()
+}
+
+// sections splits an edited file at its headings and refuses markers that are
+// left. originals are the values that may contain a line of "=" themselves.
+func sections(text string, originals ...string) (map[string][]string, error) {
+	out := map[string][]string{}
+	current := ""
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if name, ok := strings.CutPrefix(line, heading); ok {
+			if _, twice := out[name]; twice {
+				return nil, fmt.Errorf("the heading %q is there twice", name)
+			}
+			current, out[name] = name, []string{}
+			continue
+		}
+		if current != "" {
+			out[current] = append(out[current], line)
+		}
+	}
+	// A line of "=" is a marker only if neither value has one of its own.
+	ownMiddle := slices.Contains(strings.Split(strings.Join(originals, "\n"), "\n"), markMiddle)
+	for _, body := range out {
+		for _, line := range body {
+			if line == markMine || line == markTheirs || (line == markMiddle && !ownMiddle) {
+				return nil, errors.New("a conflict marker is left")
+			}
+		}
+	}
+	return out, nil
+}
+
+// headings checks that exactly the expected ones are there.
+func headings(found map[string][]string, expected []string) error {
+	for _, name := range expected {
+		if _, ok := found[name]; !ok {
+			return fmt.Errorf("the heading %q is missing", name)
+		}
+	}
+	for name := range found {
+		if !slices.Contains(expected, name) {
+			return fmt.Errorf("unknown heading %q", name)
+		}
+	}
+	return nil
+}
+
+func block(b *strings.Builder, mine, theirs []string) {
+	for _, l := range slices.Concat([]string{markMine}, mine, []string{markMiddle}, theirs,
+		[]string{markTheirs}) {
+		b.WriteString(l + "\n")
+	}
 }
 
 // parseEdited reads the edited file and returns the change it describes.
@@ -245,52 +290,24 @@ func parseEdited(text string, c merge.Conflict) (
 	mine, theirs := values(c.Mine), values(c.Theirs)
 	names := differing(mine, theirs)
 	all := lists(c.Mine, c.Theirs, fileHashes(c.Mine, c.Theirs))
-	sections := map[string][]string{}
-	current := ""
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		if name, ok := strings.CutPrefix(line, heading); ok {
-			if _, twice := sections[name]; twice {
-				return nil, fmt.Errorf("the heading %q is there twice", name)
-			}
-			current, sections[name] = name, []string{}
-			continue
-		}
-		if current != "" {
-			sections[current] = append(sections[current], line)
-		}
+	found, err := sections(text, mine["text"], theirs["text"], mine["rationale"],
+		theirs["rationale"])
+	if err != nil {
+		return nil, err
 	}
-	// A line of "=" is a marker only if neither value has one of its own.
-	original := mine["text"] + "\n" + theirs["text"] + "\n" + mine["rationale"] + "\n" +
-		theirs["rationale"]
-	ownMiddle := slices.Contains(strings.Split(original, "\n"), markMiddle)
-	for _, body := range sections {
-		for _, line := range body {
-			if line == markMine || line == markTheirs || (line == markMiddle && !ownMiddle) {
-				return nil, errors.New("a conflict marker is left")
-			}
-		}
-	}
-
 	expected := slices.Clone(names)
 	for _, l := range all {
 		if !sameSet(l.mine, l.theirs) {
 			expected = append(expected, l.name)
 		}
 	}
-	for _, name := range expected {
-		if _, ok := sections[name]; !ok {
-			return nil, fmt.Errorf("the heading %q is missing", name)
-		}
-	}
-	for name := range sections {
-		if !slices.Contains(expected, name) {
-			return nil, fmt.Errorf("unknown heading %q", name)
-		}
+	if err := headings(found, expected); err != nil {
+		return nil, err
 	}
 
 	set := map[string]string{}
 	for _, name := range names {
-		v, err := repo.Normalize(strings.Join(sections[name], "\n"))
+		v, err := repo.Normalize(strings.Join(found[name], "\n"))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
@@ -301,7 +318,7 @@ func parseEdited(text string, c merge.Conflict) (
 		if sameSet(l.mine, l.theirs) {
 			continue
 		}
-		for _, line := range sections[l.name] {
+		for _, line := range found[l.name] {
 			if line = strings.TrimSpace(line); line == "" {
 				continue
 			}
@@ -346,7 +363,7 @@ func parseEdited(text string, c merge.Conflict) (
 type dialog struct {
 	in      *invocation
 	message string            // the value of -m, which is not asked for then
-	files   map[string]string // requirement ID -> temporary file of the editor
+	files   map[string]string // requirement ID or term -> temporary file of the editor
 }
 
 func (d *dialog) say(format string, args ...any) {
@@ -388,20 +405,20 @@ func (d *dialog) readLine(ctx context.Context) (string, error) {
 	}
 }
 
-// edit opens the editor Git would use on the file of the requirement, which is
+// edit opens the editor Git would use on the file of one conflict, which is
 // written only the first time, and returns its content.
-func (d *dialog) edit(ctx context.Context, c merge.Conflict) (string, error) {
-	path := d.files[c.ID]
+func (d *dialog) edit(ctx context.Context, key, content string) (string, error) {
+	path := d.files[key]
 	if path == "" {
 		f, err := os.CreateTemp("", "shall-conflict-*.txt")
 		if err != nil {
 			return "", err
 		}
-		_, err = f.WriteString(editorFile(c.ID, c))
+		_, err = f.WriteString(content)
 		if err := errors.Join(err, f.Close()); err != nil {
 			return "", err
 		}
-		path, d.files[c.ID] = f.Name(), f.Name()
+		path, d.files[key] = f.Name(), f.Name()
 	}
 	out, err := exec.CommandContext(ctx, "git", "-C", d.in.env.Dir, "var", "GIT_EDITOR").Output()
 	editor := strings.TrimSpace(string(out))
@@ -435,25 +452,44 @@ func (d *dialog) finish(success bool) {
 	}
 }
 
+// check combines the sides with everything decided so far and one more
+// decision, and returns the errors of the result.
+func (d *deciding) check(ctx context.Context, p *plan, add func(decided)) (
+	[]repo.Finding, error,
+) {
+	decisions := decided{map[string]merge.Decision{}, map[string]merge.TermDecision{}}
+	for id, a := range d.asked {
+		decisions.requirements[id] = a.Decision
+	}
+	for key, a := range d.askedTerms {
+		decisions.terms[key] = a.TermDecision
+	}
+	add(decisions)
+	res, err := p.s.combine(ctx, p, decisions)
+	if err != nil {
+		return nil, err
+	}
+	snap := repo.Tree(res.Files)
+	snap[repo.AttributesFile] = p.mine.side.Files[repo.AttributesFile]
+	_, errs, _, err := repo.Load(snap, p.s.store.Resolver(ctx))
+	return errs, err
+}
+
+func invalidEdit(problems []string) error {
+	if len(problems) > 0 {
+		return errors.New("that is not valid, " + strings.Join(problems, "; "))
+	}
+	return nil
+}
+
 // validEdit checks the requirement an edit results in, with everything decided
 // so far. A cycle may depend on the decisions still to come and is checked with
 // the result.
 func (d *deciding) validEdit(ctx context.Context, p *plan, id string,
 	decision merge.Decision) error {
 
-	decisions := map[string]merge.Decision{}
-	for other, a := range d.asked {
-		decisions[other] = a.Decision
-	}
 	decision.Message = "check"
-	decisions[id] = decision
-	res, err := p.s.combine(ctx, p, decisions)
-	if err != nil {
-		return err
-	}
-	snap := repo.Tree(res.Files)
-	snap[repo.AttributesFile] = p.mine.side.Files[repo.AttributesFile]
-	_, errs, _, err := repo.Load(snap, p.s.store.Resolver(ctx))
+	errs, err := d.check(ctx, p, func(all decided) { all.requirements[id] = decision })
 	if err != nil {
 		return err
 	}
@@ -463,15 +499,48 @@ func (d *deciding) validEdit(ctx context.Context, p *plan, id string,
 			problems = append(problems, f.Code+": "+f.Message)
 		}
 	}
-	if len(problems) > 0 {
-		return errors.New("that is not valid, " + strings.Join(problems, "; "))
+	return invalidEdit(problems)
+}
+
+// question is one conflict of the dialog. The functions it returns record the
+// answer with its reason.
+type question struct {
+	shown  string
+	key    string // of the temporary file
+	editor func() string
+	choose func(theirs bool) func(message string)
+	edit   func(ctx context.Context, text string) (func(message string), error)
+}
+
+func (d *deciding) requirementQuestion(p *plan, c merge.Conflict) question {
+	record := func(decision merge.Decision) func(string) {
+		return func(message string) {
+			decision.Message = message
+			d.asked[c.ID] = answer{decision, headOf(p.mine.side.Repo, c.ID),
+				headOf(p.other.side.Repo, c.ID)}
+		}
 	}
-	return nil
+	return question{
+		shown:  p.mine.side.Repo.ShortID(c.ID) + "\n" + differences(p, c),
+		key:    c.ID,
+		editor: func() string { return editorFile(c.ID, c) },
+		choose: func(theirs bool) func(string) {
+			return record(merge.Decision{Theirs: theirs})
+		},
+		edit: func(ctx context.Context, text string) (func(string), error) {
+			change, err := parseEdited(text, c)
+			if err != nil {
+				return nil, err
+			}
+			decision := merge.Decision{Change: change}
+			return record(decision), d.validEdit(ctx, p, c.ID, decision)
+		},
+	}
 }
 
 // ask asks about each conflict in turn and records the answers. quit is set if
 // the person gave up.
-func (d *deciding) ask(ctx context.Context, p *plan, conflicts []merge.Conflict) (bool, error) {
+func (d *deciding) ask(ctx context.Context, p *plan, conflicts *merge.Result) (bool, error) {
 	ask := d.dialog
 	give := func(err error) (bool, error) {
 		if errors.Is(err, io.EOF) {
@@ -480,16 +549,22 @@ func (d *deciding) ask(ctx context.Context, p *plan, conflicts []merge.Conflict)
 		}
 		return false, err
 	}
+	var questions []question
+	for _, c := range conflicts.Conflicts {
+		questions = append(questions, d.requirementQuestion(p, c))
+	}
+	for _, c := range conflicts.TermConflicts {
+		questions = append(questions, d.termQuestion(p, c, conflicts.TermConflicts))
+	}
 	// The short forms are equally long in all conflicts of the dialog.
-	shown := make([]string, len(conflicts))
-	for i, c := range conflicts {
-		shown[i] = fmt.Sprintf("conflict %d of %d: %s\n%s", i+1, len(conflicts),
-			p.mine.side.Repo.ShortID(c.ID), differences(p, c))
+	shown := make([]string, len(questions))
+	for i, q := range questions {
+		shown[i] = fmt.Sprintf("conflict %d of %d: %s", i+1, len(questions), q.shown)
 	}
 	expand := repo.Expander(shown...)
-	for i, c := range conflicts {
+	for i, q := range questions {
 		ask.say("%s", expand(shown[i]))
-		decision := merge.Decision{}
+		var record func(string)
 	choose:
 		for {
 			ask.say("[m]ine, [t]heirs, [e]dit, [q]uit? ")
@@ -499,44 +574,41 @@ func (d *deciding) ask(ctx context.Context, p *plan, conflicts []merge.Conflict)
 			}
 			switch strings.ToLower(line) {
 			case "m", "mine":
+				record = q.choose(false)
 				break choose
 			case "t", "theirs":
-				decision.Theirs = true
+				record = q.choose(true)
 				break choose
 			case "q", "quit":
 				return true, nil
 			case "e", "edit":
-				text, err := ask.edit(ctx, c)
+				text, err := ask.edit(ctx, q.key, q.editor())
 				if err == nil {
-					decision.Change, err = parseEdited(text, c)
-				}
-				if err == nil {
-					err = d.validEdit(ctx, p, c.ID, decision)
+					record, err = q.edit(ctx, text)
 				}
 				if ctx.Err() != nil {
 					return false, ctx.Err()
 				}
 				if err != nil {
 					ask.say("%v\n", err)
-					decision.Change = nil
 					continue
 				}
 				break choose
 			}
 		}
-		for decision.Message = ask.message; decision.Message == ""; {
+		message := ask.message
+		for message == "" {
 			ask.say("why? ")
 			line, err := ask.readLine(ctx)
 			if err != nil {
 				return give(err)
 			}
-			if decision.Message, err = repo.Normalize(line); err != nil {
+			if message, err = repo.Normalize(line); err != nil {
 				ask.say("%v\n", err)
-				decision.Message = ""
+				message = ""
 			}
 		}
-		d.asked[c.ID] = answer{decision, headOf(p.mine.side.Repo, c.ID),
-			headOf(p.other.side.Repo, c.ID)}
+		record(message)
 	}
 	return false, nil
 }

@@ -13,7 +13,7 @@ import (
 const hook = `#!/bin/sh
 # Installed by shall: change requirements with shall only.
 [ -n "$SHALL_COMMIT" ] && exit 0
-git diff --cached --quiet -- shall.toml shall.index .gitattributes requirements snapshots && exit 0
+git diff --cached --quiet -- shall.toml shall.index .gitattributes requirements snapshots terms && exit 0
 echo "shall: the requirements must be committed and merged with shall, not with git" >&2
 exit 1
 `

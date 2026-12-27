@@ -288,7 +288,7 @@ func TestEmptyListsAreLeftOut(t *testing.T) {
 	}
 }
 
-// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:6511ab4b721ff49c82bf570cbcc09d9e947893001c464323508566fb6074b8f0
+// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b
 func TestInvalidCommitWithRepairedWorkingTree(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)

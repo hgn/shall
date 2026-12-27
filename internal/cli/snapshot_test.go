@@ -657,7 +657,7 @@ func TestSnapshotTampered(t *testing.T) {
 	// Deleted and forged consistently: only the history tells.
 	forge := func() {
 		t.Helper()
-		snap := must(repo.ReadDir(s.dir))
+		snap := must(repo.ReadDir(s.dir, repo.Files))
 		r, _, _, err := repo.Load(snap, nil)
 		if err != nil {
 			t.Fatal(err)

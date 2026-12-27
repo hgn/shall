@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hgn/shall/internal/merge"
@@ -22,8 +23,45 @@ type deciding struct {
 	options map[string]bool // requirement named by --mine or --theirs -> theirs
 	change  func(*repo.Config, *repo.Requirement) error
 	asked   map[string]answer
-	dialog  *dialog // nil if nobody can be asked
+	// The same for terms, by the folded term.
+	termOptions map[string]termOption
+	termChange  func(*repo.Term) error
+	askedTerms  map[string]termAnswer
+	dialog      *dialog // nil if nobody can be asked
 }
+
+// termOption is a term named by --mine-term or --theirs-term.
+type termOption struct {
+	name   string
+	theirs bool
+}
+
+// decided holds the decisions of both kinds, see
+// 621e1835-c44b-409b-905d-9e82f51d03e5:
+// 4a9174f59176677589c77399a813c8eef3aa565fe99f407a355dcfb924d54d2d.
+type decided struct {
+	requirements map[string]merge.Decision
+	terms        map[string]merge.TermDecision
+}
+
+func (d decided) count() int { return len(d.requirements) + len(d.terms) }
+
+// complete reports whether every conflict of the result is decided.
+func (d decided) complete(res *merge.Result) bool {
+	return d.count() == len(res.Conflicts)+len(res.TermConflicts)
+}
+
+// termAnswer is answer for a term.
+type termAnswer struct {
+	merge.TermDecision
+	mine, theirs string // fingerprints of the terms
+}
+
+// given reports whether an option names a conflict.
+func (d *deciding) given() bool { return len(d.options)+len(d.termOptions) > 0 }
+
+// asking reports whether decisions were made in the terminal.
+func (d *deciding) asking() bool { return len(d.asked)+len(d.askedTerms) > 0 }
 
 // answer is a decision made in the terminal, with the states it was made for.
 type answer struct {
@@ -31,9 +69,11 @@ type answer struct {
 	mine, theirs string // heads of the logs
 }
 
-// decisions reads --mine, --theirs, the field options and -m.
+// decisions reads --mine, --theirs, the same for terms, the field options and
+// -m.
 func (in *invocation) decisions() (*deciding, error) {
-	d := &deciding{in: in, options: map[string]bool{}, asked: map[string]answer{}}
+	d := &deciding{in: in, options: map[string]bool{}, asked: map[string]answer{},
+		termOptions: map[string]termOption{}, askedTerms: map[string]termAnswer{}}
 	var err error
 	if d.message, err = in.message(false); err != nil {
 		return nil, err
@@ -51,14 +91,32 @@ func (in *invocation) decisions() (*deciding, error) {
 			d.options[id] = i == 1
 		}
 	}
-	if len(d.options) > 0 && d.message == "" {
+	// See 713a7e47-436b-4344-8ac5-d9ac7d4b40ee:
+	// c206f92bab3222568076ca7cb0c6d5639a99d78b0a60b6f125ef0e87ee2ceb51.
+	for i, option := range []string{"--mine-term", "--theirs-term"} {
+		for _, raw := range in.repeated[option] {
+			name, err := in.normalized(option, raw)
+			if err != nil {
+				return nil, err
+			}
+			key := repo.Fold(name)
+			if _, twice := d.termOptions[key]; twice || name == "" {
+				return nil, failf("%q is named twice or empty", name)
+			}
+			d.termOptions[key] = termOption{name, i == 1}
+		}
+	}
+	if d.given() && d.message == "" {
 		return nil, failf("-m <message> is required to decide conflicts, it should say why")
+	}
+	if err := d.readTermFields(); err != nil {
+		return nil, err
 	}
 	fields := in.givenFields()
 	if len(fields) == 0 {
 		return d, nil
 	}
-	if len(d.options) != 1 {
+	if len(d.options) != 1 || len(d.termOptions) > 0 {
 		return nil, failf("field options need exactly one requirement in --mine or --theirs")
 	}
 	// Read standard input now, the decision may be applied more than once.
@@ -69,6 +127,51 @@ func (in *invocation) decisions() (*deciding, error) {
 	}
 	d.change = func(cfg *repo.Config, req *repo.Requirement) error { return in.assign(cfg, req) }
 	return d, nil
+}
+
+// readTermFields reads --description and --abbreviation.
+func (d *deciding) readTermFields() error {
+	in := d.in
+	description, hasDescription := in.flag("--description")
+	abbreviation, hasAbbreviation := in.flag("--abbreviation")
+	if !hasDescription && !hasAbbreviation {
+		return nil
+	}
+	if len(d.termOptions) != 1 || len(d.options) > 0 {
+		return failf("--description and --abbreviation need exactly one term in --mine-term " +
+			"or --theirs-term and no other decision")
+	}
+	var err error
+	if hasDescription {
+		if description, err = in.termValue("description", description, false,
+			repo.CheckDescription); err != nil {
+			return err
+		}
+	}
+	if hasAbbreviation {
+		if abbreviation, err = in.termValue("abbreviation", abbreviation, true,
+			repo.CheckAbbreviation); err != nil {
+			return err
+		}
+	}
+	d.termChange = func(t *repo.Term) error {
+		if hasDescription {
+			t.Description = description
+		}
+		if hasAbbreviation {
+			t.Abbreviation = abbreviation
+		}
+		return nil
+	}
+	return nil
+}
+
+// fingerprint changes with every change to a term, "" if there is none.
+func fingerprint(r *repo.Repository, key string) string {
+	if t := r.Terms[key]; t != nil {
+		return string(repo.EncodeTerm(t))
+	}
+	return ""
 }
 
 func headOf(r *repo.Repository, id string) string {
@@ -102,52 +205,105 @@ func (d *deciding) named(res *merge.Result, p *plan) (map[string]bool, error) {
 	return out, nil
 }
 
-// decide returns what is decided so far. stale is set if a requirement named by
-// an option has changed since before, so that no decision counts.
-func (d *deciding) decide(res *merge.Result, p *plan, before func(id string) (string, error)) (
-	decisions map[string]merge.Decision, stale bool, err error,
-) {
+// decide returns what is decided so far. stale is set if something named by an
+// option has changed since before, nil if it does not matter, so that no
+// decision counts.
+func (d *deciding) decide(res *merge.Result, p *plan,
+	before func() (*repo.Repository, error)) (out decided, stale bool, err error) {
+
 	named, err := d.named(res, p)
 	if err != nil {
-		return nil, false, err
+		return out, false, err
 	}
-	if d.change != nil && len(res.Conflicts) != 1 {
-		return nil, false, failf("field options are only possible if there is exactly one "+
-			"conflict, there are %d", len(res.Conflicts))
+	namedTerms, err := d.namedTerms(res, p)
+	if err != nil {
+		return out, false, err
 	}
-	decisions = map[string]merge.Decision{}
-	for id, theirs := range named {
-		if before != nil {
-			seen, err := before(id)
-			if err != nil {
-				return nil, false, err
-			}
-			if seen != headOf(p.other.side.Repo, id) {
-				return nil, true, nil
+	conflicts := len(res.Conflicts) + len(res.TermConflicts)
+	if d.change != nil && conflicts != 1 {
+		return out, false, failf("field options are only possible if there is exactly one "+
+			"conflict, there are %d", conflicts)
+	}
+	if d.termChange != nil && conflicts != 1 {
+		return out, false, failf("--description and --abbreviation are only possible if there "+
+			"is exactly one conflict, there are %d", conflicts)
+	}
+	out = decided{map[string]merge.Decision{}, map[string]merge.TermDecision{}}
+	if before != nil && d.given() {
+		old, err := before()
+		if err != nil {
+			return out, false, err
+		}
+		for id := range named {
+			if headOf(old, id) != headOf(p.other.side.Repo, id) {
+				return decided{}, true, nil
 			}
 		}
-		decisions[id] = merge.Decision{Theirs: theirs, Message: d.message, Change: d.change}
+		for key := range namedTerms {
+			if fingerprint(old, key) != fingerprint(p.other.side.Repo, key) {
+				return decided{}, true, nil
+			}
+		}
+	}
+	for id, theirs := range named {
+		out.requirements[id] = merge.Decision{Theirs: theirs, Message: d.message,
+			Change: d.change}
+	}
+	for key, theirs := range namedTerms {
+		out.terms[key] = merge.TermDecision{Theirs: theirs, Message: d.message,
+			Change: d.termChange}
+	}
+	changed := func(what string) error {
+		return failf("%s was changed while you were deciding, the decisions do not count "+
+			"and nothing was changed", what)
 	}
 	for id, a := range d.asked {
 		if a.mine != headOf(p.mine.side.Repo, id) || a.theirs != headOf(p.other.side.Repo, id) {
-			return nil, false, failf("%s was changed while you were deciding, the decisions "+
-				"do not count and nothing was changed", id)
+			return out, false, changed(id)
 		}
-		decisions[id] = a.Decision
+		out.requirements[id] = a.Decision
 	}
-	return decisions, false, nil
+	for key, a := range d.askedTerms {
+		if a.mine != fingerprint(p.mine.side.Repo, key) ||
+			a.theirs != fingerprint(p.other.side.Repo, key) {
+			return out, false, changed("the term " + strconv.Quote(key))
+		}
+		out.terms[key] = a.TermDecision
+	}
+	return out, false, nil
+}
+
+// namedTerms resolves --mine-term and --theirs-term against the conflicts.
+func (d *deciding) namedTerms(res *merge.Result, p *plan) (map[string]bool, error) {
+	out := map[string]bool{}
+	for key, option := range d.termOptions {
+		if !slices.ContainsFunc(res.TermConflicts, func(c merge.TermConflict) bool {
+			return c.Key == key
+		}) {
+			return nil, failf("there is no conflict for the term %q, nothing was changed",
+				option.name)
+		}
+		out[key] = option.theirs
+	}
+	return out, nil
 }
 
 // mergeMessage is the message of the merge commit.
-func (d *deciding) mergeMessage(decisions map[string]merge.Decision, otherwise string) string {
+func (d *deciding) mergeMessage(decisions decided, otherwise string) string {
 	if d.message != "" {
 		return d.message
 	}
 	var messages []string
-	for _, id := range slices.Sorted(maps.Keys(decisions)) {
-		if m := decisions[id].Message; !slices.Contains(messages, m) {
+	add := func(m string) {
+		if !slices.Contains(messages, m) {
 			messages = append(messages, m)
 		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(decisions.requirements)) {
+		add(decisions.requirements[id].Message)
+	}
+	for _, key := range slices.Sorted(maps.Keys(decisions.terms)) {
+		add(decisions.terms[key].Message)
 	}
 	if len(messages) == 0 {
 		return otherwise
@@ -161,10 +317,10 @@ func conflictObject(r *repo.Repository, req *repo.Requirement) map[string]any {
 }
 
 // reportConflicts is the result of a call that leaves conflicts undecided.
-func reportConflicts(res *result, p *plan, conflicts []merge.Conflict, command, note string) {
-	list := []map[string]any{}
-	var ids []string
-	for _, c := range conflicts {
+func reportConflicts(res *result, p *plan, trial *merge.Result, command, note string) {
+	list, terms := []map[string]any{}, []map[string]any{}
+	var ids, names []string
+	for _, c := range trial.Conflicts {
 		list = append(list, map[string]any{"id": c.ID,
 			"mine":   conflictObject(p.mine.side.Repo, c.Mine),
 			"theirs": conflictObject(p.other.side.Repo, c.Theirs)})
@@ -172,20 +328,39 @@ func reportConflicts(res *result, p *plan, conflicts []merge.Conflict, command, 
 		ids = append(ids, short)
 		res.printf("conflict: %s\n%s", short, differences(p, c))
 	}
+	// See 5487a23d-1a4b-4c9c-b41c-2ecdf33f9109:
+	// ffe566ee1ac20ad892c779fd77fe325d1ee10c99070ad0529266447583bea98a.
+	for _, c := range trial.TermConflicts {
+		terms = append(terms, map[string]any{"mine": termObject(c.Mine, "", false),
+			"theirs": termObject(c.Theirs, "", false)})
+		names = append(names, c.Mine.Term)
+		res.printf("conflict: term %s\n%s", oneLine(c.Mine.Term), termDifferences(c))
+	}
 	res.json["conflicts"] = list
+	res.json["term-conflicts"] = terms
 	res.json["commit"] = nil
 	res.code = ExitFindings
 	if note != "" {
 		res.printf("%s\n", note)
 	}
-	all := strings.Join(ids, ",")
-	res.printf("nothing changed, decide with: %s --mine %s -m <why>\n", command, all)
-	res.printf("%*s %s --theirs %s -m <why>\n", len("nothing changed, decide with:")-1, "or:",
-		command, all)
+	options := func(side string) string {
+		var b strings.Builder
+		if len(ids) > 0 {
+			fmt.Fprintf(&b, " --%s %s", side, strings.Join(ids, ","))
+		}
+		for _, n := range names {
+			fmt.Fprintf(&b, " --%s-term %s", side, shellWord(n))
+		}
+		return b.String()
+	}
+	res.printf("nothing changed, decide with: %s%s -m <why>\n", command, options("mine"))
+	res.printf("%*s %s%s -m <why>\n", len("nothing changed, decide with:")-1, "or:",
+		command, options("theirs"))
 }
 
 func runSync(ctx context.Context, in *invocation) (*result, error) {
-	const form = "sync [<url>] [--mine <ids>] [--theirs <ids>] [<field option>]... [-m <message>]"
+	const form = "sync [<url>] [--mine <ids>] [--theirs <ids>] [<field option>]... " +
+		"[--mine-term <term>]... [--theirs-term <term>]... [-m <message>]"
 	if err := in.wantArgs(0, 1, form); err != nil {
 		return nil, err
 	}
@@ -249,7 +424,7 @@ func (d *deciding) sync(ctx context.Context, address string) (*result, error) {
 type next struct {
 	result *result
 	plan   *plan
-	ask    []merge.Conflict
+	ask    *merge.Result // the conflicts that are open
 }
 
 func (d *deciding) round(ctx context.Context, address string, before **string, last bool) (
@@ -362,6 +537,7 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 	res := newResult()
 	res.remind = true
 	res.json["conflicts"] = []any{}
+	res.json["term-conflicts"] = []any{}
 	res.json["commit"] = nil
 	res.json["received"], res.json["sent"] = 0, 0
 
@@ -387,42 +563,44 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 	target, merged := head, p.mine
 	switch {
 	case p.base != nil:
-		trial, err := s.combine(ctx, p, nil)
+		trial, err := s.combine(ctx, p, decided{})
 		if err != nil {
 			return none, err
 		}
-		decisions, stale, err := d.decide(trial, p, func(id string) (string, error) {
+		decisions, stale, err := d.decide(trial, p, func() (*repo.Repository, error) {
 			if **before == "" {
-				return "", nil
+				return &repo.Repository{}, nil
 			}
 			old, err := s.read(ctx, **before)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
-			return headOf(old.side.Repo, id), nil
+			return old.side.Repo, nil
 		})
 		if err != nil {
 			return none, err
 		}
-		open := trial.Conflicts
-		if !stale {
-			open = slices.DeleteFunc(slices.Clone(open), func(c merge.Conflict) bool {
-				_, ok := decisions[c.ID]
-				return ok
-			})
-		}
-		if len(open) > 0 || stale {
+		if !decisions.complete(trial) || stale {
 			if d.dialog != nil && !stale {
+				open := &merge.Result{Conflicts: slices.DeleteFunc(slices.Clone(trial.Conflicts),
+					func(c merge.Conflict) bool {
+						_, ok := decisions.requirements[c.ID]
+						return ok
+					}), TermConflicts: slices.DeleteFunc(slices.Clone(trial.TermConflicts),
+					func(c merge.TermConflict) bool {
+						_, ok := decisions.terms[c.Key]
+						return ok
+					})}
 				return next{plan: p, ask: open}, nil
 			}
 			note := ""
 			switch {
 			case stale:
-				note = "what was fetched has changed a requirement you named, nothing is decided"
-			case len(decisions) > 0:
+				note = "what was fetched has changed something you named, nothing is decided"
+			case decisions.count() > 0:
 				note = "all conflicts have to be decided in one call"
 			}
-			reportConflicts(res, p, trial.Conflicts, "shall sync", note)
+			reportConflicts(res, p, trial, "shall sync", note)
 			addNotices(res, p.mine.side.Repo, notices)
 			return next{result: res}, nil
 		}
@@ -435,10 +613,10 @@ func (d *deciding) round(ctx context.Context, address string, before **string, l
 			return none, err
 		}
 		res.json["commit"] = target
-	case len(d.asked) > 0:
+	case d.asking():
 		return none, failf("the states were changed while you were deciding, the decisions " +
 			"do not count and nothing was changed")
-	case len(d.options) > 0:
+	case d.given():
 		return none, failf("there is no conflict, nothing was changed")
 	case p.other != nil:
 		target, merged = theirs, p.other

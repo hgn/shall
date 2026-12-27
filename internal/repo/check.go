@@ -12,6 +12,8 @@ type Finding struct {
 	Code    string   `json:"code"`
 	Message string   `json:"message"`
 	IDs     []string `json:"ids"`
+	// Terms is only set for findings about terms.
+	Terms []string `json:"terms,omitempty"`
 
 	// Target is the other end of the link a notice is about.
 	Target string `json:"-"`
@@ -80,6 +82,7 @@ func check(snap Tree, keys map[string]string, cache *Cache, partners Resolver) (
 	}
 	// Without the configuration the partners are unknown too.
 	r.Foreign, r.incomplete = external.Foreign, len(external.Errors) > 0 || r.Config.unread
+	r.PartnerTerms = external.Terms
 	errs = append(errs, external.Errors...)
 	errs = append(errs, r.checkConfig()...)
 	errs = append(errs, checkAttributes(snap)...)
@@ -96,6 +99,7 @@ func check(snap Tree, keys map[string]string, cache *Cache, partners Resolver) (
 		errs = append(errs, r.checkLinks(req, directories)...)
 	}
 	errs = append(errs, r.checkCycles()...)
+	errs = append(errs, r.checkDuplicates()...)
 	snapshots := decodeSnapshots(snap, keys, cache)
 	r.Snapshots = snapshots.list
 	errs = append(errs, snapshots.findings...)

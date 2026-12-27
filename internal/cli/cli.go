@@ -58,6 +58,8 @@ read:
   prime
   outdated [--snapshot <snapshot> | --commit <commit> | --branch <branch>]
            <anchor>... | -
+  term [--all]
+  term show <term> [--log]
 
 write:
   init [<directory>] [--object-format sha1|sha256]
@@ -72,11 +74,16 @@ write:
   label [add|remove <label>]
   field [add <name> --type <type> --default <value> [--content] | remove <name>]
   snapshot new --name <name> [--description <text>]
+  term add <term> --description <text> [--abbreviation <text>] -m <message>
+  term modify <term> [--description <text>] [--abbreviation <text>] -m <message>
+  term remove <term> -m <message>
   recover [--history] [--discard] [--dry-run]
 
 exchange:
   clone <url> [<directory>]
-  sync [<url>] [--mine <ids>] [--theirs <ids>] [<field option>]... [-m <message>]
+  sync [<url>] [--mine <ids>] [--theirs <ids>] [<field option>]...
+       [--mine-term <term>]... [--theirs-term <term>]... [--description <text>]
+       [--abbreviation <text>] [-m <message>]
   remote [add <name> <url> | remove <name> | update <name> [<commit>] [--accept-rewritten]]
 
 shall --version
@@ -140,8 +147,9 @@ func init() {
 			"-m", "--type", "--default", "--content"}},
 		"recover": {run: runRecover, flags: []string{
 			"-m", "--discard", "--dry-run", "--history"}},
-		"clone":  {run: runClone},
-		"sync":   {run: runSync, flags: []string{"-m", "--mine", "--theirs"}, fields: true},
+		"clone": {run: runClone},
+		"sync": {run: runSync, flags: []string{"-m", "--mine", "--theirs", "--mine-term",
+			"--theirs-term", "--description", "--abbreviation"}, fields: true},
 		"remote": {run: runRemote, flags: []string{"-m", "--accept-rewritten"}},
 		"show": {run: runShow, flags: []string{
 			"--full", "--log", "--versions", "--attachment", "--snapshot"}},
@@ -154,11 +162,13 @@ func init() {
 		"check":    {run: runCheck, flags: []string{"--history"}},
 		"outdated": {run: runOutdated, flags: []string{"--snapshot", "--commit", "--branch"}},
 		"prime":    {run: runPrime},
+		"term": {run: runTerm, flags: []string{
+			"-m", "--all", "--log", "--description", "--abbreviation"}},
 
 		"plumbing apply":  {run: runApply, flags: []string{"-m"}},
 		"plumbing branch": {run: runBranch, flags: []string{"--worktree"}},
-		"plumbing merge": {run: runMerge, flags: []string{"-m", "--mine", "--theirs"},
-			fields: true},
+		"plumbing merge": {run: runMerge, flags: []string{"-m", "--mine", "--theirs",
+			"--mine-term", "--theirs-term", "--description", "--abbreviation"}, fields: true},
 		"plumbing fetch": {run: runFetch},
 		"plumbing push":  {run: runPush},
 	}
@@ -173,8 +183,8 @@ var options = map[string]bool{
 	"--attachment": true, "--filter": true, "--object-format": true,
 	"--since-snapshot": true, "--since-commit": true, "--until-snapshot": true,
 	"--until-commit": true, "--since-branch": true, "--until-branch": true, "--commit": true, "--branch": true,
-	"--snapshot": true,
-	"--mine":     true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
+	"--snapshot": true, "--abbreviation": true, "--mine-term": true, "--theirs-term": true,
+	"--mine": true, "--theirs": true, "--worktree": true, "--accept-rewritten": false,
 	"--content": false, "--discard": false, "--dry-run": false, "--history": false, "--log": false, "--versions": false,
 	"--version": false, "--all": false, "--full": false, "--json": false, "--help": false, "-h": false,
 }
@@ -183,14 +193,21 @@ var fieldOptions = []string{
 	"--text", "--formal", "--formal-language", "--status", "--group", "--labels", "--rationale",
 }
 
+// repeatable are the options that can be given several times, see
+// fb349506-b427-409c-ac85-9deba5df0424:
+// 49531fe3443203f8fccdf80f4c599006a998cc66c4991f397e2622676b9f144e.
+var repeatable = []string{"--mine-term", "--theirs-term"}
+
 // invocation is one parsed command line.
 type invocation struct {
 	env   Env
 	name  string
 	args  []string
 	flags map[string]string
-	line  []string // the command as typed, without --json
-	stdin bool     // standard input has been used
+	// repeated holds every value of the repeatable options.
+	repeated map[string][]string
+	line     []string // the command as typed, without --json
+	stdin    bool     // standard input has been used
 
 	warnings []repo.Finding
 	ids      []string // of the repository, to shorten them in findings
@@ -245,7 +262,8 @@ func (in *invocation) wantArgs(minimum, maximum int, form string) error {
 // parse reads the whole command line even after a mistake, so that --json is
 // honored in the report of it. Options and arguments may come in any order.
 func parse(env Env, args []string) (in *invocation, err error) {
-	in = &invocation{env: env, flags: map[string]string{}}
+	in = &invocation{env: env, flags: map[string]string{},
+		repeated: map[string][]string{}}
 	fail := func(e error) {
 		if err == nil {
 			err = e
@@ -293,6 +311,12 @@ func parse(env Env, args []string) (in *invocation, err error) {
 				}
 				value = args[i]
 				in.line = append(in.line, word(value))
+			}
+			if slices.Contains(repeatable, name) {
+				in.repeated[name] = append(in.repeated[name], value)
+				if in.has(name) {
+					continue
+				}
 			}
 			if in.has(name) {
 				fail(failf("%s is given twice", name))
@@ -463,7 +487,7 @@ func unique(findings []repo.Finding) []repo.Finding {
 	var out []repo.Finding
 	seen := map[string]bool{}
 	for _, f := range findings {
-		key := f.Code + f.Message + strings.Join(f.IDs, ",")
+		key := f.Code + f.Message + strings.Join(f.IDs, ",") + strings.Join(f.Terms, ",")
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, f)
@@ -533,28 +557,39 @@ func root(ctx context.Context, env Env) (gitx.Repo, error) {
 	return git, nil
 }
 
-// load reads and checks the working tree for a command that does not change
-// it. The findings are for the command to report, see concern.
+// load reads and checks the working tree for a command that only outputs
+// requirements and does not change it. The findings are for the command to
+// report, see concern. Terms are not read, so that they do not slow it down.
 func (in *invocation) load(ctx context.Context) (*repo.Repository, []repo.Finding, error) {
+	return in.loadFiles(ctx, false)
+}
+
+func (in *invocation) loadFiles(ctx context.Context, terms bool) (
+	*repo.Repository, []repo.Finding, error,
+) {
 	git, err := root(ctx, in.env)
 	if err != nil {
 		return nil, nil, err
 	}
-	r, errs, _, err := loadWorktree(ctx, git)
+	r, errs, _, err := loadWorktree(ctx, git, terms)
 	if err == nil {
 		in.ids = r.AllIDs()
 	}
 	return r, errs, err
 }
 
-func loadWorktree(ctx context.Context, git gitx.Repo) (
+func loadWorktree(ctx context.Context, git gitx.Repo, terms bool) (
 	*repo.Repository, []repo.Finding, []repo.Finding, error,
 ) {
 	store, err := partner.Open(ctx, git)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	snap, err := repo.ReadDir(git.Dir)
+	files := repo.Files
+	if !terms {
+		files, store.SkipTerms = repo.RequirementFiles, true
+	}
+	snap, err := repo.ReadDir(git.Dir, files)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -566,8 +601,19 @@ func loadWorktree(ctx context.Context, git gitx.Repo) (
 // repository as a whole and those of the requirements it outputs.
 func (in *invocation) concern(errs []repo.Finding, ids ...string) {
 	for _, f := range errs {
-		if len(f.IDs) == 0 || slices.ContainsFunc(f.IDs, func(id string) bool {
+		if len(f.IDs) == 0 && len(f.Terms) == 0 || slices.ContainsFunc(f.IDs, func(id string) bool {
 			return slices.Contains(ids, id)
+		}) {
+			in.warnings = append(in.warnings, f)
+		}
+	}
+}
+
+// concernTerms is concern for a command that outputs terms.
+func (in *invocation) concernTerms(errs []repo.Finding, terms []string) {
+	for _, f := range errs {
+		if len(f.IDs) == 0 && len(f.Terms) == 0 || slices.ContainsFunc(f.Terms, func(t string) bool {
+			return slices.Contains(terms, t)
 		}) {
 			in.warnings = append(in.warnings, f)
 		}

@@ -21,7 +21,9 @@ const plumbingUsage = `usage: shall plumbing <command> [arguments] [--json]
   branch                        list branches
   branch <name> [--worktree <directory>]
                                 switch to a branch, creating it if necessary
-  merge <branch> [--mine <ids>] [--theirs <ids>] [<field option>]... [-m <message>]
+  merge <branch> [--mine <ids>] [--theirs <ids>] [<field option>]...
+        [--mine-term <term>]... [--theirs-term <term>]... [--description <text>]
+        [--abbreviation <text>] [-m <message>]
   fetch                         the first step of shall sync, for all branches
   push                          the last step of shall sync
 `
@@ -274,7 +276,7 @@ func runBranch(ctx context.Context, in *invocation) (*result, error) {
 
 func runMerge(ctx context.Context, in *invocation) (*result, error) {
 	const form = "plumbing merge <branch> [--mine <ids>] [--theirs <ids>] " +
-		"[<field option>]... [-m <message>]"
+		"[--mine-term <term>]... [--theirs-term <term>]... [<field option>]... [-m <message>]"
 	if err := in.wantArgs(1, 1, form); err != nil {
 		return nil, err
 	}
@@ -306,6 +308,7 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 	res := newResult()
 	res.remind = true
 	res.json["conflicts"] = []any{}
+	res.json["term-conflicts"] = []any{}
 	res.json["commit"] = nil
 	common, err := s.common(ctx, head, theirs)
 	if err != nil {
@@ -320,7 +323,7 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 	target, merged := head, p.mine
 	switch {
 	case p.base != nil:
-		trial, err := s.combine(ctx, p, nil)
+		trial, err := s.combine(ctx, p, decided{})
 		if err != nil {
 			return nil, err
 		}
@@ -328,12 +331,12 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(decisions) < len(trial.Conflicts) {
+		if !decisions.complete(trial) {
 			note := ""
-			if len(decisions) > 0 {
+			if decisions.count() > 0 {
 				note = "all conflicts have to be decided in one call"
 			}
-			reportConflicts(res, p, trial.Conflicts, "shall plumbing merge "+word(in.args[0]), note)
+			reportConflicts(res, p, trial, "shall plumbing merge "+word(in.args[0]), note)
 			return res, nil
 		}
 		final, err := s.combine(ctx, p, decisions)
@@ -346,7 +349,7 @@ func runMerge(ctx context.Context, in *invocation) (*result, error) {
 			return nil, err
 		}
 		res.json["commit"] = target
-	case len(d.options) > 0:
+	case d.given():
 		return nil, failf("there is no conflict, nothing was changed")
 	case p.other != nil:
 		target, merged = theirs, p.other

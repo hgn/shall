@@ -9,7 +9,7 @@ import (
 )
 
 // ReadDir takes a snapshot of the files of the format below root.
-func ReadDir(root string) (Tree, error) {
+func ReadDir(root string, tops []string) (Tree, error) {
 	snap := Tree{}
 	read := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -34,7 +34,7 @@ func ReadDir(root string) (Tree, error) {
 		snap[filepath.ToSlash(rel)] = data
 		return nil
 	}
-	for _, top := range Files {
+	for _, top := range tops {
 		if err := filepath.WalkDir(filepath.Join(root, top), read); err != nil {
 			return nil, fmt.Errorf("read repository: %w", err)
 		}

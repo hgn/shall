@@ -15,7 +15,7 @@ import (
 // it and the index, and commits that with plain Git.
 func (s *sandbox) forge(id string) {
 	s.t.Helper()
-	snap, err := repo.ReadDir(s.dir)
+	snap, err := repo.ReadDir(s.dir, repo.Files)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestHistoryOrdinaryRecover(t *testing.T) {
 	s.write(repo.RequirementPath(a), "junk")
 	s.git("commit", "-qam", "junk")
 	// Nothing is missing, so the error of the file is all there is to say, see
-	// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:6511ab4b721ff49c82bf570cbcc09d9e947893001c464323508566fb6074b8f0
+	// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:7c6251d7db4ef55b2f1e2009c7ecf80baccc8f9ba8344dd82dd561ad0ae2837b
 	errs, _, _ := s.history(ExitFindings)
 	if !slices.Equal(errs, []string{"format"}) {
 		t.Fatalf("%v", errs)

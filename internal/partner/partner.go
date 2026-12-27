@@ -32,6 +32,9 @@ type Store struct {
 	dir  string // where the copies are
 	base string // what relative URLs of the own configuration are relative to
 	read map[string]*repo.Repository
+	// SkipTerms leaves the terms of the partners out. It has to be set before
+	// the first read.
+	SkipTerms bool
 }
 
 // Open returns the store of the repository.
@@ -252,7 +255,11 @@ func (s *Store) at(ctx context.Context, at, commit string) *repo.Repository {
 	if !validID(commit) || !s.exists(c) || !c.Has(ctx, commit) {
 		return nil // not remembered, a fetch may change that
 	}
-	snap, err := c.Tree(ctx, commit, repo.Files...)
+	files := repo.Files
+	if s.SkipTerms {
+		files = repo.RequirementFiles
+	}
+	snap, err := c.Tree(ctx, commit, files...)
 	if err != nil {
 		return nil
 	}
@@ -273,6 +280,9 @@ func (s *Store) Resolver(ctx context.Context) repo.Resolver {
 		out := repo.External{Foreign: map[string]*repo.Foreign{}}
 		versions := map[string][]string{} // ID -> current versions seen
 		seen := map[string]bool{}
+		// The own repository and a partner that is there twice, at two commits,
+		// bring their terms once or not at all.
+		listed := map[string]bool{s.base: true}
 		type item struct {
 			base string
 			repo.Remote
@@ -305,6 +315,13 @@ func (s *Store) Resolver(ctx context.Context) repo.Resolver {
 					versions[id] = append(versions[id], v)
 				}
 			}
+			// See c391dbac-bd4b-42d9-8df4-f51d6897d73a:
+			// 81df482d6d0a77890488c216ba82f220d1e22eb346c03e6d692798a8df6d55bd.
+			if !listed[at] && len(r.Terms) > 0 {
+				out.Terms = append(out.Terms,
+					repo.Glossary{Partner: next.Name, Terms: r.SortedTerms()})
+			}
+			listed[at] = true
 			for _, child := range r.Config.Remotes {
 				queue = append(queue, item{at, child})
 			}

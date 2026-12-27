@@ -434,7 +434,7 @@ func runCheck(ctx context.Context, in *invocation) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, errs, notices, err := loadWorktree(ctx, git)
+	r, errs, notices, err := loadWorktree(ctx, git, true)
 	if err != nil {
 		return nil, err
 	}

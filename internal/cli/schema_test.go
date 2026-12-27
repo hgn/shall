@@ -112,6 +112,10 @@ func validate(t *testing.T, args []string, code int, stdout string) {
 	if in.name == "snapshot" && len(in.args) > 0 && in.args[0] == "new" {
 		name = "snapshot-new"
 	}
+	// So are the actions that change a term.
+	if in.name == "term" && len(in.args) > 0 && in.args[0] != "show" {
+		name = "term-change"
+	}
 	if code == ExitFailed {
 		validated.Store("error "+name, true)
 		name = "error"
@@ -151,6 +155,15 @@ func TestSchemas(t *testing.T) {
 	j(ExitOK, "field", "add", "x-n", "--type", "integer", "--default", "0")
 	j(ExitOK, "field", "add", "x-b", "--type", "boolean", "--default", "false", "--content")
 
+	j(ExitOK, "term", "add", "Radio channel", "--description", "d", "--abbreviation", "RC",
+		"-m", "m")
+	j(ExitOK, "term", "modify", "rc", "--description", "e", "-m", "m")
+	j(ExitOK, "term", "remove", "rc", "-m", "m")
+	j(ExitOK, "term")
+	j(ExitOK, "term", "--all")
+	j(ExitOK, "term", "show", "Radio Channel", "--log")
+	j(ExitFailed, "term", "show", "nothing")
+	j(ExitFailed, "term", "remove", "nothing", "-m", "m")
 	first := j(ExitOK, "new", "--text", "a", "-m", "m").Changed[0].ID
 	second := j(ExitOK, "new", "--text", "b", "--formal", "f", "--formal-language", "cel",
 		"--x-b", "true", "--x-n", "2", "--group", "gui", "--labels", "ui", "--rationale", "r",
@@ -242,7 +255,7 @@ func TestSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"common", "error"}
-	for _, name := range append(slices.Collect(maps.Keys(commands)), "snapshot new") {
+	for _, name := range append(slices.Collect(maps.Keys(commands)), "snapshot new", "term change") {
 		file := strings.ReplaceAll(name, " ", "-")
 		keys := []string{file, "error " + file}
 		if name == "prime" {
@@ -303,6 +316,15 @@ func TestSchemasAreAttached(t *testing.T) {
 				t.Errorf("schema/%s.json differs from the attachment of %s", a.Name, r.ID)
 			}
 		}
+	}
+	// The default terms are embedded as they are attached.
+	local, err := os.ReadFile(filepath.Join("..", "repo", "default-terms.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(local, shall("show", "3998516f-8ceb-4b0c-9d56-f7473c7f3a18", "--attachment",
+		"default-terms")) {
+		t.Error("default-terms.json differs from the attachment")
 	}
 	files, err := os.ReadDir(schemaDir)
 	if err != nil {

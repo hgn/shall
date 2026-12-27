@@ -537,6 +537,7 @@ type damage struct {
 // keeping every state would need memory quadratic in its length.
 type Cache struct {
 	current, previous map[string]*directory
+	terms, oldTerms   map[string]*termFile
 	// The snapshots change rarely, so that one of each is enough.
 	snapshots    map[string]*Snapshot
 	snapshotSet  *snapshotSet
@@ -544,10 +545,13 @@ type Cache struct {
 }
 
 // NewCache returns an empty Cache.
-func NewCache() *Cache { return &Cache{current: map[string]*directory{}} }
+func NewCache() *Cache {
+	return &Cache{current: map[string]*directory{}, terms: map[string]*termFile{}}
+}
 
 func (c *Cache) rotate() {
 	c.previous, c.current = c.current, map[string]*directory{}
+	c.oldTerms, c.terms = c.terms, map[string]*termFile{}
 }
 
 func decodeDirectory(id string, snap Tree, paths []string) *directory {
@@ -638,7 +642,7 @@ func decodeDirectory(id string, snap Tree, paths []string) *directory {
 func decode(snap Tree, keys map[string]string, cache *Cache) (
 	*Repository, []Finding, map[string]*directory, error,
 ) {
-	repo := &Repository{Requirements: map[string]*Requirement{}}
+	repo := &Repository{Requirements: map[string]*Requirement{}, Terms: map[string]*Term{}}
 	var findings []Finding
 	var errs []string
 	data := snap[ConfigFile]
@@ -657,6 +661,7 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 	}
 
 	paths := map[string][]string{} // requirement ID -> files
+	var terms []string
 	for _, p := range slices.Sorted(maps.Keys(snap)) {
 		if p == ConfigFile || p == IndexFile || p == AttributesFile {
 			continue
@@ -664,6 +669,18 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 		parts := strings.Split(p, "/")
 		if parts[0] == SnapshotsDir {
 			continue // see decodeSnapshots
+		}
+		if parts[0] == TermsDir && len(parts) == 2 {
+			name, isTOML := strings.CutSuffix(parts[1], ".toml")
+			switch {
+			case !isTOML || !hashPattern.MatchString(name):
+				findings = append(findings, finding("format", p+": unknown file"))
+			case snap[p] == nil:
+				findings = append(findings, finding("format", p+": not a regular file"))
+			default:
+				terms = append(terms, p)
+			}
+			continue
 		}
 		if len(parts) > 2 && uuidPattern.MatchString(parts[1]) {
 			paths[parts[1]] = append(paths[parts[1]], p)
@@ -674,6 +691,12 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 
 	if cache != nil {
 		cache.rotate()
+	}
+	for _, file := range decodeTerms(snap, terms, keys, cache) {
+		findings = append(findings, file.findings...)
+		if file.term != nil {
+			repo.Terms[Fold(file.term.Term)] = file.term
+		}
 	}
 	ids := slices.Sorted(maps.Keys(paths))
 	found := make([]*directory, len(ids))
@@ -703,6 +726,32 @@ func decode(snap Tree, keys map[string]string, cache *Cache) (
 		}
 	}
 	return repo, findings, directories, nil
+}
+
+// decodeTerms reads the term files, those that keys names from the cache.
+func decodeTerms(snap Tree, paths []string, keys map[string]string, cache *Cache) []*termFile {
+	out := make([]*termFile, len(paths))
+	var missing []int
+	for i, p := range paths {
+		if cache != nil && keys[p] != "" {
+			key := p + " " + keys[p]
+			if out[i] = cache.terms[key]; out[i] == nil {
+				out[i] = cache.oldTerms[key]
+			}
+		}
+		if out[i] == nil {
+			missing = append(missing, i)
+		}
+	}
+	inParallel(missing, func(i int) { out[i] = decodeTerm(paths[i], snap[paths[i]]) })
+	if cache != nil {
+		for i, p := range paths {
+			if keys[p] != "" {
+				cache.terms[p+" "+keys[p]] = out[i]
+			}
+		}
+	}
+	return out
 }
 
 // inParallel calls do for every index and returns when all calls have. The

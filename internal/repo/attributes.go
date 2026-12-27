@@ -23,6 +23,7 @@ var samplePaths = []string{
 	SnapshotsDir + "/2000-01-01-00000000/" + metaFile,
 	SnapshotsDir + "/2000-01-01-00000000/" + refsFile,
 	SnapshotsDir + "/2000-01-01-00000000/" + ConfigFile,
+	TermPath("term"),
 }
 
 // HasAttributesLine reports whether data contains the required line.

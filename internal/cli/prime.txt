@@ -17,6 +17,13 @@ RULES
 - Set a requirement to active, rejected or retired only if a person decided so.
 - Set the environment variable SHALL_AGENT to your name. The log records it.
 
+TERMS are the glossary of the project: what its words, abbreviations and keywords mean.
+  shall term --json            read them before you read or write requirements
+Use every term with exactly this meaning.
+- A description explains. It states nothing that has to hold, that belongs in a requirement.
+- Propose a missing or unclear term to a person instead of inventing a meaning. Add, change or
+  remove a term only if a person decided so.
+
 START
   shall list --json            all requirements that are draft or active
   shall show <id> --json       one requirement with its links and attachments
@@ -24,7 +31,7 @@ If the output has the notice view-attachments, look at those files first.
 "omitted" names what was left out. Get it with --full, --log or --versions.
 
 A REQUIREMENT
-  text        what has to hold. One statement that can be checked.
+  text        what has to hold, so that it can be checked.
   formal      the same as a formal statement, optional, with formal-language
   rationale   why it exists, and which alternatives were turned down
   status      draft     being worked on, not binding yet

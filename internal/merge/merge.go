@@ -24,6 +24,8 @@ type Input struct {
 	Base, Mine, Theirs Side
 	// Decisions holds the decisions on conflicting requirements, by ID.
 	Decisions map[string]Decision
+	// TermDecisions holds those on terms, by the folded term.
+	TermDecisions map[string]TermDecision
 	// The log entry of a decision.
 	Author, Agent string
 	Date          time.Time
@@ -49,8 +51,8 @@ type Conflict struct {
 	Mine, Theirs *repo.Requirement
 }
 
-// Result holds shall.toml, shall.index and everything below requirements/ and
-// snapshots/. An
+// Result holds shall.toml, shall.index and everything below requirements/,
+// snapshots/ and terms/. An
 // undecided conflict is filled with the own state, so that the rest can be
 // checked, but such a result must not be committed.
 type Result struct {
@@ -58,6 +60,8 @@ type Result struct {
 	Conflicts []Conflict // all of them, decided or not
 	Undecided []string
 	Changed   []string // requirements decided by a log entry
+
+	TermConflicts []TermConflict // all of them, decided or not
 }
 
 // Declaration is returned if both sides declare the same thing differently.
@@ -150,6 +154,9 @@ func Merge(in Input) (*Result, error) {
 			merged[id] = req
 			res.Changed = append(res.Changed, id)
 		}
+	}
+	if err := mergeTerms(in, res); err != nil {
+		return nil, err
 	}
 	config, err := mergeConfig(in, merged)
 	if err != nil {

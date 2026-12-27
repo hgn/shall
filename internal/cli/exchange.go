@@ -228,11 +228,12 @@ func (s *session) prepare(ctx context.Context, head, theirs, where string) (*pla
 }
 
 // combine merges the two sides with the decisions. Nothing is written.
-func (s *session) combine(ctx context.Context, p *plan, decisions map[string]merge.Decision) (
+func (s *session) combine(ctx context.Context, p *plan, decisions decided) (
 	*merge.Result, error,
 ) {
 	res, err := merge.Merge(merge.Input{
-		Base: p.base.side, Mine: p.mine.side, Theirs: p.other.side, Decisions: decisions,
+		Base: p.base.side, Mine: p.mine.side, Theirs: p.other.side,
+		Decisions: decisions.requirements, TermDecisions: decisions.terms,
 		Author: s.m.author, Agent: s.m.agent, Date: s.m.date,
 		Newer: func(url, a, b string) string {
 			copy := s.store.Repo(url)
@@ -267,7 +268,8 @@ func (s *session) commitMerge(ctx context.Context, p *plan, res *merge.Result, m
 	for _, f := range conflicted {
 		if f != repo.ConfigFile && f != repo.IndexFile &&
 			!strings.HasPrefix(f, repo.RequirementsDir+"/") &&
-			!strings.HasPrefix(f, repo.SnapshotsDir+"/") {
+			!strings.HasPrefix(f, repo.SnapshotsDir+"/") &&
+			!strings.HasPrefix(f, repo.TermsDir+"/") {
 			other = append(other, f)
 		}
 	}
@@ -276,7 +278,7 @@ func (s *session) commitMerge(ctx context.Context, p *plan, res *merge.Result, m
 			"change them on one side: %s", strings.Join(other, ", "))
 	}
 	tree, err = s.git.BuildTree(ctx, tree, res.Files,
-		repo.ConfigFile, repo.IndexFile, repo.RequirementsDir, repo.SnapshotsDir)
+		repo.ConfigFile, repo.IndexFile, repo.RequirementsDir, repo.SnapshotsDir, repo.TermsDir)
 	if err != nil {
 		return "", nil, err
 	}

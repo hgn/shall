@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -640,7 +641,17 @@ func TestInit(t *testing.T) {
 	s.dir = tmp
 	s.ok("init", "a/b")
 	s.dir = filepath.Join(tmp, "a/b")
-	if got := s.git("ls-files"); got != ".gitattributes\nshall.index\nshall.toml\n" {
+	terms, err := repo.DefaultTerms()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, term := range terms {
+		paths = append(paths, repo.TermPath(term.Term)+"\n")
+	}
+	slices.Sort(paths)
+	want := ".gitattributes\nshall.index\nshall.toml\n" + strings.Join(paths, "")
+	if got := s.git("ls-files"); got != want {
 		t.Errorf("files %q", got)
 	}
 	if got := s.read(".gitattributes"); got != "* -text\n" {
@@ -670,7 +681,7 @@ func TestInit(t *testing.T) {
 		s.write("staged", "x")
 		s.git("add", "staged")
 		s.ok("init")
-		if got := s.git("ls-tree", "--name-only", "HEAD"); got != ".gitattributes\nshall.index\nshall.toml\n" {
+		if got := s.git("ls-tree", "--name-only", "HEAD"); got != ".gitattributes\nshall.index\nshall.toml\nterms\n" {
 			t.Errorf("committed %q", got)
 		}
 		if got := s.git("status", "--porcelain"); got != "A  staged\n" {

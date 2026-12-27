@@ -129,7 +129,7 @@ func (in *invocation) write(ctx context.Context, message string,
 		return nil, err
 	}
 	resolver := store.Resolver(ctx)
-	snap, err := repo.ReadDir(git.Dir)
+	snap, err := repo.ReadDir(git.Dir, repo.Files)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (in *invocation) commitMessage(message string) string {
 // scope is what Shall keeps its data in. The attributes come first, see
 // gitx.Repo.Restore.
 var scope = []string{repo.AttributesFile, repo.ConfigFile, repo.IndexFile, repo.RequirementsDir,
-	repo.SnapshotsDir}
+	repo.SnapshotsDir, repo.TermsDir}
 
 // checkClean fails if a write command must not run.
 func checkClean(ctx context.Context, git gitx.Repo, paths ...string) error {
@@ -1080,15 +1080,16 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	defer unlock()
 	// An existing .gitattributes is extended, committed or not.
 	if err := checkClean(ctx, git, repo.ConfigFile, repo.IndexFile,
-		repo.RequirementsDir, repo.SnapshotsDir); err != nil {
+		repo.RequirementsDir, repo.SnapshotsDir, repo.TermsDir); err != nil {
 		return nil, err
 	}
-	for _, name := range []string{repo.RequirementsDir, repo.SnapshotsDir} {
+	for _, name := range []string{repo.RequirementsDir, repo.SnapshotsDir, repo.TermsDir} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
 			return nil, failf("%s exists already, but there is no %s", name, repo.ConfigFile)
 		}
 	}
-	if _, err := git.Author(ctx); err != nil {
+	var m mutation
+	if err := in.author(ctx, git, &m); err != nil {
 		return nil, err
 	}
 	attributes, err := extendAttributes(filepath.Join(dir, repo.AttributesFile))
@@ -1101,6 +1102,9 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 		repo.IndexFile:      repo.EncodeIndex(nil),
 		repo.AttributesFile: attributes,
 	}
+	if err := addDefaultTerms(files, &m); err != nil {
+		return nil, err
+	}
 	// Rules of the user's own may conflict with the required one.
 	_, errs, _, err := repo.Load(files, nil)
 	if err != nil {
@@ -1109,13 +1113,28 @@ func runInit(ctx context.Context, in *invocation) (res *result, err error) {
 	if len(errs) > 0 {
 		return nil, &failure{message: "nothing was changed", errors: errs}
 	}
-	commit, err := git.Commit(ctx, files, in.commitMessage(message), nil)
+	commit, err := git.Commit(ctx, files, in.commitMessage(message), m.identity.Env())
 	if err != nil {
 		return nil, err
 	}
 	res.json["commit"] = commit
 	in.installHooks(ctx, git)
 	return res, nil
+}
+
+// addDefaultTerms adds the terms of a new repository to the files of init, see
+// 3998516f-8ceb-4b0c-9d56-f7473c7f3a18:
+// 7ecd889328179214340e97b3297c95c9836410b8b28f9092b473eb4b482aec18.
+func addDefaultTerms(files map[string][]byte, m *mutation) error {
+	terms, err := repo.DefaultTerms()
+	if err != nil {
+		return err
+	}
+	for _, t := range terms {
+		t.Record(m.date, m.author, m.agent, "Default term.")
+		files[repo.TermPath(t.Term)] = repo.EncodeTerm(t)
+	}
+	return nil
 }
 
 // extendAttributes returns the content .gitattributes is to have. Lines of the

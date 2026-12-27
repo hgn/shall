@@ -149,7 +149,7 @@ func (s *sandbox) twin(id string, same int) string {
 	}
 	path := repo.RequirementPath(twin)
 	s.write(path, strings.Replace(s.read(path), id, twin, 1))
-	snap, err := repo.ReadDir(s.dir)
+	snap, err := repo.ReadDir(s.dir, repo.Files)
 	if err != nil {
 		s.t.Fatal(err)
 	}
