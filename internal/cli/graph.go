@@ -80,7 +80,8 @@ type graphOutside struct {
 }
 
 // buildsOn reports whether a link makes its source build on its target. A
-// requirement that replaces another one does not build on it.
+// requirement that replaces another one does not build on it, see
+// pmqkrvpwxwgnmnwh:d5dfce0697809130c905644e1474fe73989f55caffb4d294a0b8b06cdb82700c.
 func buildsOn(linkType string) bool { return linkType != "replaces" }
 
 // runGraph writes the page, see
@@ -222,7 +223,7 @@ func newGraphData(r *repo.Repository, selected []*repo.Requirement) graphData {
 }
 
 // graphRequirementOf collects all fields of a requirement, see
-// rhmgwpqphxqrtqyg:a086a60ec21f9e5b1f7733029ac8b4fbe01efb2a6629ffaf897b789b69f74be9.
+// rhmgwpqphxqrtqyg:4294d70b542b3567c7cbc007863b6278c211efa2a88e4169cf5f8957c91d1cae.
 func graphRequirementOf(r *repo.Repository, req *repo.Requirement) graphRequirement {
 	out := graphRequirement{ID: req.ID, Version: req.Version(), Status: req.Status,
 		Group: repo.JoinGroup(req.Group), Labels: append([]string{}, req.Labels...),
