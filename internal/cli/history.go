@@ -176,15 +176,24 @@ func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 				continue
 			}
 			commits = append(commits, markCommit(ctx, git, c.ID))
+			// What an earlier commit lacks and what its errors name, see
+			// sjhzhjyxtqsvsspk:
+			// a6c391b95c08a7b59e9841c34168d68fe5ff56e1b3b4846960113e736eba8377.
+			ids = append(ids, c.ErrorIDs...)
+			terms = append(terms, c.ErrorTerms...)
 			for _, l := range c.Lost {
-				if l.ID != "" && !slices.Contains(ids, l.ID) {
+				if l.ID != "" {
 					ids = append(ids, l.ID)
 				}
-				if l.Term != "" && !slices.Contains(terms, l.Term) {
+				if l.Term != "" {
 					terms = append(terms, l.Term)
 				}
 			}
 		}
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+		slices.Sort(terms)
+		terms = slices.Compact(terms)
 		if len(commits) > 0 {
 			verb := "are"
 			if len(commits) == 1 {
@@ -193,7 +202,7 @@ func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 			n := newFinding("history-repaired",
 				fmt.Sprintf("%s %s not sound: %s", plural(len(commits), "earlier commit",
 					"earlier commits"), verb, listed(commits)), ids...)
-			if slices.Sort(terms); len(terms) > 0 {
+			if len(terms) > 0 {
 				n.Terms = terms
 			}
 			notices = append(notices, n)

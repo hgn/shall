@@ -50,7 +50,9 @@ const termsKey = repo.TermsDir
 type state struct {
 	config bool // there is a shall.toml
 	valid  bool // no errors, partners aside
-	keys   map[string]string
+	// wrongIDs and wrongTerms are those that the errors name.
+	wrongIDs, wrongTerms []string
+	keys                 map[string]string
 	// unread names the requirements whose files are there but cannot be read.
 	unread map[string]bool
 	// terms names the files in terms/, the value is set for one that is there
@@ -67,6 +69,9 @@ type Commit struct {
 	Sound   bool
 	Valid   bool
 	Lost    []Lost // compared with the nearest sound commits before it
+	// ErrorIDs and ErrorTerms are the requirements and terms that the errors
+	// of the commit itself name.
+	ErrorIDs, ErrorTerms []string
 
 	// Ignored is set for a commit before the first one with a shall.toml.
 	Ignored bool
@@ -221,6 +226,7 @@ func (w *walker) judge(h *History, id, tree string, parents []string) (*Commit, 
 		return c, nil
 	}
 	c.Valid = s.valid
+	c.ErrorIDs, c.ErrorTerms = s.wrongIDs, s.wrongTerms
 	c.Lost = w.lost(before, s)
 	c.Sound = c.Valid && len(c.Lost) == 0
 	c.nearest = before
@@ -458,9 +464,14 @@ func (w *walker) state(tree string) (*state, error) {
 	case err != nil:
 		return nil, err
 	default:
-		s.valid = !slices.ContainsFunc(errs, func(f repo.Finding) bool {
-			return f.Code != "remote-missing"
-		})
+		s.valid = true
+		for _, f := range errs {
+			if f.Code != "remote-missing" {
+				s.valid = false
+				s.wrongIDs = append(s.wrongIDs, f.IDs...)
+				s.wrongTerms = append(s.wrongTerms, f.Terms...)
+			}
+		}
 		for id, req := range r.Requirements {
 			key := s.keys[id]
 			if _, known := w.entries[key]; !known {

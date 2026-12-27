@@ -685,8 +685,9 @@ consists of:
 
 1. **The [requirements](https://github.com/hgn/shall-requirements)**, managed with `shall`. They are
    the standard and the only source for it. If anything else differs from them, it is wrong.
-2. **Test cases** with expected results, so that anyone can check their own implementation, and
-   JSON Schemas for the output of every command.
+2. **[Test cases](https://github.com/hgn/shall-tests)** with expected results, so that anyone can
+   check their own implementation, in any language. Each one names the requirements it checks. JSON
+   Schemas for the output of every command are attached to the requirements.
 3. **A pilot** of the command `shall`, a single program written in Go that needs nothing but Git. It
    stays in this repository for the time being and exists to find problems in the standard.
 

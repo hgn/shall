@@ -127,6 +127,34 @@ func TestHistoryOrdinaryRecover(t *testing.T) {
 	}
 }
 
+// A repaired commit is named with everything that its errors were about, see
+// sjhzhjyxtqsvsspk:a6c391b95c08a7b59e9841c34168d68fe5ff56e1b3b4846960113e736eba8377
+// and xhxnnmhwhmhmpthj:7ee35acd437bc42d69e094b13d8f4c1c0db04dbbc0058e1288cde94b7cd501c5
+func TestHistoryRepairedNamesTheErrors(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	a, _ := s.new("a")
+	b, _ := s.new("b")
+	s.addTerm("Unit", "u")
+	junk := func(path string) {
+		s.write(path, s.read(path)+"bogus = 1\n")
+		s.git("commit", "-qam", "junk")
+		s.git("revert", "--no-edit", "HEAD")
+	}
+	junk(repo.RequirementPath(b))
+	junk(repo.RequirementPath(a))
+	junk(repo.RequirementPath(a))
+	junk(repo.TermPath("Unit"))
+	errs, _, r := s.history(ExitOK)
+	if errs != nil || len(r.Notices) != 1 || r.Notices[0].Code != "history-repaired" {
+		t.Fatalf("%v %+v", errs, r.Notices)
+	}
+	n := r.Notices[0]
+	if !slices.Equal(n.IDs, sorted(a, b)) || !slices.Equal(n.Terms, []string{"Unit"}) {
+		t.Errorf("ids %v, terms %v", n.IDs, n.Terms)
+	}
+}
+
 func TestHistoryMissingRequirement(t *testing.T) {
 	t.Parallel()
 	s := initialized(t)

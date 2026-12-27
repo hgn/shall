@@ -151,8 +151,12 @@ func TestTermCommands(t *testing.T) {
 	s.failsWith("term-duplicate", "term", "add", "lhs", "--description", "d", "-m", "m")
 	s.failsWith("term-duplicate", "term", "add", "x", "--description", "d",
 		"--abbreviation", "Linkes Hauptsystem", "-m", "m")
-	s.failsWith("term-duplicate", "term", "add", "x", "--description", "d",
-		"--abbreviation", "X", "-m", "m")
+	// A term that is its own abbreviation is invalid in any repository, see
+	// strtpqmtksjmhvgn:13885ae64716e7089146670e5036ca6bccac3abf9685cfc403c6b20dbcc5e99a
+	if r := s.json(ExitFailed, "term", "add", "x", "--description", "d",
+		"--abbreviation", "X", "-m", "m"); r.Error.Errors != nil {
+		t.Errorf("%+v", r.Error)
+	}
 	s.failsWith("term-duplicate", "term", "modify", "MUST", "--abbreviation", "LHS", "-m", "m")
 
 	// By abbreviation, and nothing changes without a difference.

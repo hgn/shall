@@ -334,6 +334,12 @@ func (in *invocation) changeTerm(ctx context.Context, action string) (*result, e
 			return nil, err
 		}
 	}
+	// Such a term is invalid wherever it is added, so there is nothing to tell
+	// about the repository, see strtpqmtksjmhvgn:
+	// 13885ae64716e7089146670e5036ca6bccac3abf9685cfc403c6b20dbcc5e99a.
+	if action == "add" && repo.Fold(abbreviation) == repo.Fold(name) {
+		return nil, failf("the abbreviation %q is the term itself", abbreviation)
+	}
 
 	var after *repo.Term
 	o, err := in.write(ctx, message, func(m *mutation) error {
