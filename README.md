@@ -627,8 +627,8 @@ the requirement and to everything that builds directly on it.
 ### Output
 
 - **Text is for people.** It is short and may be improved at any time.
-- **`--json` is for AI agents and programs.** It works with every command, its structure is part of
-  the standard, and a JSON Schema describes it exactly.
+- **`--json` is for AI agents and programs.** It works with every command except `shall prime` and
+  `shall graph`, its structure is part of the standard, and a JSON Schema describes it exactly.
 - **JSON is short by default.** An agent gets what it needs to work with a requirement: ID, version,
   status, last change, group, labels, content, attachments and links. Everything else comes with
   `--full`. The key `omitted` names what was left out, but only if there is something to see.
