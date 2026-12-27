@@ -330,19 +330,32 @@ func (in *invocation) givenFields() []string {
 	return names
 }
 
-// assign applies the field options to a requirement.
+// assign applies the field options to a requirement. What is invalid in any
+// repository fails here with a message alone, the checks of the result would
+// list errors, see 9a8a674a-3924-41b0-95f6-f0161df27a12:
+// 13885ae64716e7089146670e5036ca6bccac3abf9685cfc403c6b20dbcc5e99a.
 func (in *invocation) assign(cfg *repo.Config, req *repo.Requirement) error {
+	given := map[string]string{}
 	for _, option := range in.givenFields() {
 		value, err := in.normalized(option, in.flags[option])
 		if err != nil {
 			return err
 		}
-		if err := assignOne(cfg, req, strings.TrimPrefix(option, "--"), value); err != nil {
+		name := strings.TrimPrefix(option, "--")
+		given[name] = value
+		if err := assignOne(cfg, req, name, value); err != nil {
 			return err
 		}
 	}
+	formal, hasFormal := given["formal"]
+	language, hasLanguage := given["formal-language"]
+	if hasFormal && hasLanguage && (formal == "") != (language == "") {
+		return errFormalPair
+	}
 	return nil
 }
+
+var errFormalPair = failf("--formal and --formal-language are only allowed together")
 
 func assignOne(cfg *repo.Config, req *repo.Requirement, name, value string) error {
 	switch name {
@@ -356,11 +369,17 @@ func assignOne(cfg *repo.Config, req *repo.Requirement, name, value string) erro
 		if value != "" {
 			req.Group = strings.Split(value, ":")
 		}
+		if slices.ContainsFunc(req.Group, func(n string) bool { return !repo.ValidName(n) }) {
+			return failf("invalid group name %q", value)
+		}
 	case "labels":
 		req.Labels = []string{}
 		if value != "" {
 			for _, l := range strings.Split(value, ",") {
 				l = strings.TrimSpace(l)
+				if !repo.ValidName(l) {
+					return failf("invalid label %q", l)
+				}
 				if slices.Contains(req.Labels, l) {
 					return failf("label %q is given twice", l)
 				}
@@ -371,6 +390,9 @@ func assignOne(cfg *repo.Config, req *repo.Requirement, name, value string) erro
 	case "rationale":
 		req.Rationale = value
 	case "text":
+		if value == "" {
+			return failf("the text must not be empty")
+		}
 		req.Content[name] = value
 	case "formal":
 		if value == "" {
@@ -388,6 +410,8 @@ func assignOne(cfg *repo.Config, req *repo.Requirement, name, value string) erro
 	default:
 		f, ok := cfg.Fields[name]
 		switch {
+		case !repo.ValidFieldName(name):
+			return failf("invalid field name %q, custom fields start with x-", name)
 		case !ok:
 			return &failure{message: "nothing was changed", errors: []repo.Finding{{
 				Code: "undeclared", IDs: []string{},
@@ -541,6 +565,11 @@ func prepareNew(in *invocation) (func(*mutation) error, error) {
 		}
 		if err := in.assign(&m.repo.Config, req); err != nil {
 			return err
+		}
+		// A new requirement has neither of the two yet.
+		_, formal := req.Content["formal"]
+		if _, language := req.Content["formal-language"]; formal != language {
+			return errFormalPair
 		}
 		return m.put(nil, req)
 	}, nil

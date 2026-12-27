@@ -205,7 +205,7 @@ func TestOneFindingPerCause(t *testing.T) {
 	}{
 		"version file changed": {
 			func() { s.write(version, strings.Replace(s.read(version), `"`, `"x`, 1)) },
-			[]string{"version-hash"}, []string{"history", "version-hash"},
+			[]string{"version-hash"}, []string{"version-hash"},
 		},
 		"log entries swapped": {
 			func() {
@@ -213,18 +213,18 @@ func TestOneFindingPerCause(t *testing.T) {
 				s.write(log, "[[entry]]\n"+strings.TrimRight(e[2], "\n")+"\n\n[[entry]]\n"+
 					strings.TrimRight(e[1], "\n")+"\n\n[[entry]]\n"+e[3])
 			},
-			[]string{"log-structure"}, []string{"history", "log-structure"},
+			[]string{"log-structure"}, []string{"log-structure"},
 		},
 		"requirement unreadable": {
 			func() { s.write(repo.RequirementPath(a), "junk") },
-			[]string{"format"}, []string{"format", "history"},
+			[]string{"format"}, []string{"format"},
 		},
 		"index unsorted": {
 			func() {
 				l := strings.SplitAfter(s.read(repo.IndexFile), "\n")
 				s.write(repo.IndexFile, l[1]+l[0])
 			},
-			[]string{"index"}, []string{"history", "index"},
+			[]string{"index"}, []string{"index"},
 		},
 		"snapshot directory renamed": {
 			func() {
@@ -286,4 +286,83 @@ func TestEmptyListsAreLeftOut(t *testing.T) {
 			t.Errorf("%s: %+v", key, r.Errors)
 		}
 	}
+}
+
+// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:6511ab4b721ff49c82bf570cbcc09d9e947893001c464323508566fb6074b8f0
+func TestInvalidCommitWithRepairedWorkingTree(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	a, _ := s.new("a")
+	path := repo.RequirementPath(a)
+	good := s.read(path)
+	s.write(path, "junk")
+	s.git("commit", "-qam", "junk")
+	s.write(path, good)
+	r := s.json(ExitFindings, "check", "--history")
+	if len(r.Errors) != 1 || r.Errors[0].Code != "format" {
+		t.Errorf("the current commit is not sound: %+v", r.Errors)
+	}
+}
+
+// 390be0ce-b420-4807-b6b8-dcbd7b8d0cd5:e5c08b2f13ed1596041c1a38205bfb6bd98b060208b173bfcb52e69250627b3a
+func TestOmittedAndFindingIDsAreSorted(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	s.ok("field", "add", "x-a", "--type", "string", "--default", "")
+	a, _ := s.new("a", "--x-a", "v", "--rationale", "r")
+	s.ok("modify", a, "--text", "a2", "-m", "m")
+	omitted := s.json(ExitOK, "show", a).Requirement["omitted"].([]any)
+	var names []string
+	for _, n := range omitted {
+		names = append(names, n.(string))
+	}
+	if len(names) < 3 || !slices.IsSorted(names) {
+		t.Errorf("omitted %q", names)
+	}
+	ids := []string{a}
+	for range 3 {
+		b, _ := s.new("b")
+		s.ok("link", ids[len(ids)-1], "refines", b, "-m", "m")
+		ids = append(ids, b)
+	}
+	r := s.json(ExitFailed, "link", ids[len(ids)-1], "refines", a, "-m", "m")
+	if r.Error == nil || len(r.Error.Errors) != 1 || len(r.Error.Errors[0].IDs) != len(ids) ||
+		!slices.IsSorted(r.Error.Errors[0].IDs) {
+		t.Errorf("cycle: %+v", r.Error)
+	}
+}
+
+// 9a8a674a-3924-41b0-95f6-f0161df27a12:13885ae64716e7089146670e5036ca6bccac3abf9685cfc403c6b20dbcc5e99a
+func TestInvalidInputHasNoFindings(t *testing.T) {
+	t.Parallel()
+	s := initialized(t)
+	a, _ := s.new("a")
+	s.ok("label", "add", "llr")
+	s.ok("modify", a, "--labels", "llr", "-m", "m")
+	fails := func(findings bool, args ...string) {
+		t.Helper()
+		r := s.json(ExitFailed, args...)
+		if r.Error == nil || r.Error.Message == "" || (len(r.Error.Errors) > 0) != findings {
+			t.Errorf("%q: findings wanted %v, got %+v", args, findings, r.Error)
+		}
+	}
+	for _, args := range [][]string{
+		{"new", "--text", "", "-m", "m"},
+		{"new", "--text", "  ", "-m", "m"},
+		{"modify", a, "--text", "", "-m", "m"},
+		{"new", "--text", "b", "--formal", "x", "-m", "m"},
+		{"new", "--text", "b", "--formal-language", "cel", "-m", "m"},
+		{"modify", a, "--formal", "x", "--formal-language", "", "-m", "m"},
+		{"modify", a, "--formal", "", "--formal-language", "cel", "-m", "m"},
+		{"modify", a, "--labels", "Not A Label", "-m", "m"},
+		{"modify", a, "--group", "a::b", "-m", "m"},
+	} {
+		fails(false, args...)
+	}
+	// Valid input that this repository cannot take.
+	fails(true, "modify", a, "--formal", "x", "-m", "m")
+	fails(true, "modify", a, "--labels", "hlr", "-m", "m")
+	fails(true, "label", "remove", "llr")
+	s.stdin = "new --text ''\n"
+	fails(false, "plumbing", "apply", "-m", "m")
 }

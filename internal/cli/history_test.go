@@ -114,8 +114,10 @@ func TestHistoryOrdinaryRecover(t *testing.T) {
 	a, _ := s.new("a")
 	s.write(repo.RequirementPath(a), "junk")
 	s.git("commit", "-qam", "junk")
+	// Nothing is missing, so the error of the file is all there is to say, see
+	// 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:6511ab4b721ff49c82bf570cbcc09d9e947893001c464323508566fb6074b8f0
 	errs, _, _ := s.history(ExitFindings)
-	if !slices.Contains(errs, "history") {
+	if !slices.Equal(errs, []string{"format"}) {
 		t.Fatalf("%v", errs)
 	}
 	s.ok("recover")

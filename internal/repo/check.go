@@ -25,6 +25,9 @@ func finding(code, message string, ids ...string) Finding {
 			list = append(list, id)
 		}
 	}
+	// See 390be0ce-b420-4807-b6b8-dcbd7b8d0cd5:
+	// e5c08b2f13ed1596041c1a38205bfb6bd98b060208b173bfcb52e69250627b3a.
+	slices.Sort(list)
 	return Finding{Code: code, Message: message, IDs: list}
 }
 

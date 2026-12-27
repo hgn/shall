@@ -78,7 +78,10 @@ func incoming(ctx context.Context, git gitx.Repo, commit string, common []string
 		return nil, nil, err
 	}
 	errs, notices = historyFindings(ctx, git, h)
-	return errs, notices, nil
+	if len(errs) == 0 && !h.Head.Ignored && !h.Head.Sound {
+		errs, err = commitErrors(ctx, git, commit)
+	}
+	return errs, notices, err
 }
 
 // listed names at most a handful of items, the rest only by number.
@@ -123,7 +126,25 @@ func newFinding(code, message string, ids ...string) repo.Finding {
 	return repo.NewFinding(code, message, ids...)
 }
 
-// historyFindings turns the verdicts into the findings of 7.1.
+// commitErrors returns what makes a commit invalid by itself. The history does
+// not report that a second time, see 5eb2c1dd-a188-48b1-b00c-d616b71b08ba:
+// 6511ab4b721ff49c82bf570cbcc09d9e947893001c464323508566fb6074b8f0.
+func commitErrors(ctx context.Context, git gitx.Repo, commit string) ([]repo.Finding, error) {
+	snap, err := git.Tree(ctx, commit, repo.Files...)
+	if err != nil {
+		return nil, err
+	}
+	store, err := partner.Open(ctx, git)
+	if err != nil {
+		return nil, err
+	}
+	_, errs, _, err := repo.Load(snap, store.Resolver(ctx))
+	errs, _ = blocking(errs)
+	return errs, err
+}
+
+// historyFindings turns the verdicts into the findings of 7.1. A current commit
+// that only has errors of its own yields none, see commitErrors.
 func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 	errs, notices []repo.Finding,
 ) {
@@ -132,11 +153,6 @@ func historyFindings(ctx context.Context, git gitx.Repo, h *history.History) (
 	} else if !head.Sound {
 		for _, l := range head.Lost {
 			errs = append(errs, newFinding("history", describeLost(h, l), l.ID))
-		}
-		// With something missing, errors of the files are what comes with it.
-		if !head.Valid && len(head.Lost) == 0 {
-			errs = append(errs, newFinding("history",
-				fmt.Sprintf("the current commit %s has errors", markCommit(ctx, git, head.ID))))
 		}
 	} else {
 		var commits, ids []string

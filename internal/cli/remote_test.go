@@ -266,7 +266,11 @@ func TestPushAndFetch(t *testing.T) {
 	a.ok("plumbing", "push")
 	b.new("b")
 	b.fails("the origin has news", "plumbing", "push")
-	out := b.ok("plumbing", "fetch")
+	// 4b87835b-8e3b-4f4f-9199-5ec4dbcc5725:0493e2a34ca245e237bed3312fb25fdb0a74540967afbf36444ac453aa989174
+	if out := b.ok("plumbing", "fetch"); strings.Contains(out, "not sent") {
+		t.Errorf("fetch reminds: %q", out)
+	}
+	out := b.ok("check")
 	if !strings.Contains(out, "1 change not sent, 1 change not merged") {
 		t.Errorf("%q", out)
 	}

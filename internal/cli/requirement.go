@@ -134,6 +134,9 @@ func requirementObject(r *repo.Repository, req *repo.Requirement, version string
 		}
 	}
 	part("versions", versions, want.versions, len(named) > 1)
+	// See 390be0ce-b420-4807-b6b8-dcbd7b8d0cd5:
+	// e5c08b2f13ed1596041c1a38205bfb6bd98b060208b173bfcb52e69250627b3a.
+	slices.Sort(omitted)
 	o["omitted"] = omitted
 	return o
 }

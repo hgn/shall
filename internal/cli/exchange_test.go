@@ -43,7 +43,7 @@ func TestRequirementShape(t *testing.T) {
 	}{
 		{"short", []string{"show", full},
 			"attachment content group id labels links modified omitted status version",
-			"rationale x-n backlinks log"},
+			"backlinks log rationale x-n"},
 		{"all", []string{"show", full, "--full"},
 			"attachment backlinks content group id labels links modified omitted rationale " +
 				"status version x-n x-s",
@@ -73,7 +73,9 @@ func TestRequirementShape(t *testing.T) {
 	}
 	s.ok("modify", full, "--text", "full again", "-m", "m")
 	o := s.json(ExitOK, "show", anchor).Requirement
-	if !strings.HasSuffix(omitted(o), "log versions") {
+	// Sorted, see 390be0ce-b420-4807-b6b8-dcbd7b8d0cd5:
+	// e5c08b2f13ed1596041c1a38205bfb6bd98b060208b173bfcb52e69250627b3a.
+	if omitted(o) != "backlinks log rationale versions x-n" {
 		t.Errorf("omitted %q", omitted(o))
 	}
 }

@@ -457,6 +457,12 @@ func runCheck(ctx context.Context, in *invocation) (*result, error) {
 			return nil, err
 		}
 		historyErrs, historyNotices := historyFindings(ctx, git, h)
+		// The working tree can be repaired while the commit is not.
+		if len(errs)+len(historyErrs) == 0 && !h.Head.Ignored && !h.Head.Sound {
+			if historyErrs, err = commitErrors(ctx, git, head); err != nil {
+				return nil, err
+			}
+		}
 		errs = append(errs, historyErrs...)
 		notices = append(notices, historyNotices...)
 	}
