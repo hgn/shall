@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="56 28 848 444" role="img" aria-labelledby="title desc">
+<title id="title">Other tools refer to Shall</title>
+<desc id="desc">Tasks, code, tests and reports each refer to a requirement by its ID and version, req-pqgkksgh:2a74. Below, Shall manages requirements, links and terms, stored in Git.</desc>
+<defs>
+  <linearGradient id="line" gradientUnits="userSpaceOnUse" x1="0" y1="126" x2="0" y2="226"><stop offset="0" stop-color="#59636e"/><stop offset="1" stop-color="#0969da"/></linearGradient>
+  <marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1l7 4-7 4" fill="none" stroke="#0969da" stroke-width="1.8"/></marker>
+</defs>
+<style>
+  text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #1f2328 }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace }
+  .name { font-size: 18px; font-weight: 600 }
+  .note { font-size: 14px; fill: #59636e }
+  .icon { fill: none; stroke: #59636e; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+</style>
+<path d="M156 112C156 176 396 150 396 212" fill="none" stroke="url(#line)" stroke-width="2" marker-end="url(#tip)"/>
+<g transform="translate(60 36)"><rect width="192" height="76" rx="10" fill="#f6f8fa" stroke="#d1d9e0"/><g class="icon" transform="translate(20 26)"><path d="M2 6l3 3 5-6M2 17l3 3 5-6M14 6h8M14 17h8"/></g><text class="name" x="60" y="34">Tasks</text><text class="note" x="60" y="56">what to do next</text></g>
+<path d="M372 112C372 176 452 150 452 212" fill="none" stroke="url(#line)" stroke-width="2" marker-end="url(#tip)"/>
+<g transform="translate(276 36)"><rect width="192" height="76" rx="10" fill="#f6f8fa" stroke="#d1d9e0"/><g class="icon" transform="translate(20 26)"><path d="M8 5l-6 7 6 7M16 5l6 7-6 7"/></g><text class="name" x="60" y="34">Code</text><text class="note" x="60" y="56">what was built</text></g>
+<path d="M588 112C588 176 508 150 508 212" fill="none" stroke="url(#line)" stroke-width="2" marker-end="url(#tip)"/>
+<g transform="translate(492 36)"><rect width="192" height="76" rx="10" fill="#f6f8fa" stroke="#d1d9e0"/><g class="icon" transform="translate(20 26)"><path d="M9 2v7L3 20a1.5 1.5 0 0 0 1.4 2h15.2a1.5 1.5 0 0 0 1.4-2L15 9V2M7 2h10M6.5 15h11"/></g><text class="name" x="60" y="34">Tests</text><text class="note" x="60" y="56">what was checked</text></g>
+<path d="M804 112C804 176 564 150 564 212" fill="none" stroke="url(#line)" stroke-width="2" marker-end="url(#tip)"/>
+<g transform="translate(708 36)"><rect width="192" height="76" rx="10" fill="#f6f8fa" stroke="#d1d9e0"/><g class="icon" transform="translate(20 26)"><path d="M4 22V2h11l5 5v15zM8 18v-4M12 18v-7M16 18v-2"/></g><text class="name" x="60" y="34">Reports</text><text class="note" x="60" y="56">what was shown</text></g>
+<rect x="320" y="218" width="320" height="58" rx="29" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/>
+<text class="mono" x="480" y="255" font-size="24" font-weight="600" text-anchor="middle" xml:space="preserve"><tspan fill="#0969da">req-pqgkksgh</tspan><tspan fill="#59636e">:</tspan><tspan fill="#9a6700">2a74</tspan></text>
+<text x="300" y="252" font-size="14" text-anchor="end" style="fill:#0969da">which requirement</text>
+<text x="660" y="252" font-size="14" style="fill:#9a6700">in which version</text>
+<path d="M480 312v-28" stroke="#0969da" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="60" y="316" width="840" height="148" rx="14" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<text x="92" y="370" font-size="30" font-weight="700">Shall</text>
+<text class="note" x="92" y="396">one job, done well</text>
+<rect x="300" y="338" width="182" height="68" rx="8" fill="#ffffff" stroke="#d1d9e0"/><text class="name" x="318" y="367">Requirements</text><text class="note" x="318" y="390">what has to hold</text>
+<rect x="494" y="338" width="182" height="68" rx="8" fill="#ffffff" stroke="#d1d9e0"/><text class="name" x="512" y="367">Links</text><text class="note" x="512" y="390">what builds on what</text>
+<rect x="688" y="338" width="182" height="68" rx="8" fill="#ffffff" stroke="#d1d9e0"/><text class="name" x="706" y="367">Terms</text><text class="note" x="706" y="390">what words mean</text>
+<path d="M60 426h840" stroke="#d1d9e0"/><text class="note" x="92" y="450">Git: history, exchange and access rights</text>
+</svg>
