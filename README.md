@@ -60,10 +60,46 @@ req-pqgkksgh:2a74  changed  -> 3755  "Leave room for the sensor error"
 The test is found, together with the reason. That is the core of Shall. (IDs and versions are
 shortened here, a reference in code has the complete ones.)
 
-Around it there is a bit more: links between requirements, so that you see what else is affected by
-a change. Snapshots of everything that applied to a release. A glossary, so that an agent does not
-have to guess what your words mean. And connections between repositories, for systems built from
-several products. The [guide](guide.md) explains all of it.
+## Why not just files in the repository?
+
+For twenty requirements, a Markdown file next to the code is fine. It stops working when the project
+grows:
+
+| You want to | With files in the repo | With Shall |
+|---|---|---|
+| know what applied to release 1.0 | dig through old commits | take a snapshot, list it, compare it with today |
+| point to one requirement | use a heading that somebody will rename | use an ID and a version that never change |
+| see what a change affects | search, and hope | follow the links, and ask `shall outdated` |
+| let many agents work on it | everyone edits the text in their own way | every change goes through the same checks and has a reason |
+| build a system out of products | copy the text | refer to the requirements of each product |
+
+Shall stores plain files in Git, too. What makes the difference is the interface in front of them.
+It is thin, just a few commands, but exactly defined, and it is the same for people, agents and
+programs. The [guide](guide.md) explains all of it.
+
+## One job, done well
+
+Shall manages requirements, the links between them and the terms they use. Nothing else: no tasks,
+no test results, no project plan. That is a deliberate cut. Other tools do these things better, and
+all they need from Shall is a reliable reference.
+
+```
+  tasks       code       tests      reports
+    |           |          |           |
+    +-----------+----+-----+-----------+
+                     |
+            req-pqgkksgh:2a74
+                     |
+                   Shall
+```
+
+One tool can turn requirements into tasks, another one can track which of them are tested. Shall
+does not have to know about either. An `AGENTS.md` fits in as well: it says how to work in a
+repository, Shall says what has to hold.
+
+It works the same way across products. Every product keeps its own requirements in its own
+repository. A system built from them refers to exactly the state it uses, and can be part of a
+bigger system itself.
 
 ## Who it is for
 
@@ -75,18 +111,6 @@ several products. The [guide](guide.md) explains all of it.
 
 For a script that you write on a weekend, a good prompt is enough. Shall pays off as soon as
 something is supposed to live longer, or when more than one person or agent works on it.
-
-## How it fits in
-
-Shall does one job: it knows requirements and how they are connected. It does not replace the tools
-around it.
-
-| You have | It answers | Shall adds |
-|---|---|---|
-| `AGENTS.md` | How do I work in this repository? | What has to hold? |
-| Issue tracker | What is to be done next? | What applies once it is done, and why? |
-| Tests | Does the code do this? | Is this still what we want? |
-| Requirements in documents | What did we agree on? | Versions, history and references a machine can check |
 
 ## Principles
 
