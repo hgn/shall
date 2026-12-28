@@ -83,15 +83,8 @@ Shall manages requirements, the links between them and the terms they use. Nothi
 no test results, no project plan. That is a deliberate cut. Other tools do these things better, and
 all they need from Shall is a reliable reference.
 
-```
-  tasks       code       tests      reports
-    |           |          |           |
-    +-----------+----+-----+-----------+
-                     |
-            req-pqgkksgh:2a74
-                     |
-                   Shall
-```
+![Tasks, code, tests and reports refer to a requirement by ID and version. Shall manages
+requirements, links and terms, stored in Git.](images/one-job.svg)
 
 One tool can turn requirements into tasks, another one can track which of them are tested. Shall
 does not have to know about either. An `AGENTS.md` fits in as well: it says how to work in a
