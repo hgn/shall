@@ -118,7 +118,12 @@ something is supposed to live longer, or when more than one person or agent work
   text for you.
 - **No silent rot.** If something changes, whatever builds on it can be found.
 - **Deterministic.** The same state always gives the same answer. There is no model inside.
-- **Only Git.** No server, no database, no account.
+- **Made for many.** Ten colleagues and twenty AI agents can write and refine requirements at the
+  same time. Everyone works on their own copy, `shall sync` brings the changes together, and only if
+  two of them changed the same requirement, someone has to decide. Every change says who made it.
+- **Git is the database.** There is no infrastructure to set up, because every company already has
+  Git. Who may read and write is solved with it as well: the accounts, keys and permissions that
+  protect your code protect your requirements too. You do not have to know Git to use Shall.
 - **Open.** Not tied to a vendor, a model or a programming language.
 
 ## Why a standard and not just a tool
