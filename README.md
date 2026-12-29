@@ -133,19 +133,29 @@ that anybody can implement:
 | [shall-go](https://github.com/hgn/shall-go) | An implementation in Go, for Linux, macOS and Windows |
 
 We took our own medicine: `shall-go` was written by an AI agent that knew only these requirements
-and the test cases, not our earlier pilot. Whenever it had to ask, the requirements had a gap, and
-the gap was closed there first.
+and the test cases, not the [pilot][] we had tried our ideas with. Whenever it had to ask, the
+requirements had a gap, and the gap was closed there first.
+
+[pilot]: https://github.com/hgn/shall/tree/78de2add5dcc538ca06a9d93a2b44f846cec63b6d93a9a5a5b3d7bf945a08324
 
 ## Get started
 
-You need Git and, until there is a first release, [Go](https://go.dev/dl/):
+You need Git and the program `shall`. There is a [download][] for Linux, macOS and Windows, or you
+build it yourself with [Go](https://go.dev/dl/):
+
+[download]: https://github.com/hgn/shall-go/releases/latest
 
 ```
 $ go install github.com/hgn/shall-go/cmd/shall@latest
+```
+
+Then create a repository for your requirements:
+
+```
 $ shall init my-requirements
 ```
 
-Then tell your agent about it, with one line in `AGENTS.md`:
+Finally tell your agent about it, with one line in `AGENTS.md`:
 
 > Run `shall prime` before you work with requirements, and again after your context was compacted.
 
@@ -159,9 +169,7 @@ Shall is young. The core works and is used for its own development, but details 
 there is no stable version yet. It is a good time to have a say: if something is missing, unclear or
 does not fit your project, please [open an issue](https://github.com/hgn/shall/issues).
 
-The Go code in this repository is an early pilot and will be removed. Please use `shall-go`.
-
 ## License
 
-Do whatever you want with it, nobody has to be named. The texts are in the public domain
-([CC0 1.0](LICENSE-CC0)), the code is under the [BSD Zero Clause License](LICENSE).
+Do whatever you want with it, nobody has to be named. Everything here is in the public domain
+([CC0 1.0](LICENSE)).

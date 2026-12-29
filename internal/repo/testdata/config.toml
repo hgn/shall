@@ -1,8 +1,0 @@
-spec-version = "0.1"
-groups = [["gui"], ["gui", "left"]]
-labels = ["llr"]
-
-[field.x-team]
-type = "string"
-default = ""
-content = false
