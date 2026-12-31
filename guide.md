@@ -303,6 +303,7 @@ building blocks behind that are available as `shall plumbing` for programs and s
 | | `shall outdated <anchor>...` | Show which of the given anchors are no longer current |
 | | `shall graph [--filter <expr>] [--group <group>] [--labels <labels>] [--all]` | Write an interactive page of the requirements and their links |
 | | `shall prime` | Explain Shall and the repository to an AI agent |
+| | `shall skill` | Print the rules for writing good requirements, or connect them to a project with `install` |
 | Write | `shall init` | Create a repository |
 | | `shall new --text <text>` | Create a requirement as `draft` |
 | | `shall modify <id> --<field> <value>...` | Change one or more fields, including the content |
@@ -339,6 +340,25 @@ the start of a session and after every compaction:
 
 For other agents, a line in `AGENTS.md` does it: "Run `shall prime` before you work with
 requirements, and again after your context was compacted."
+
+### Writing good requirements
+
+A person who does not understand a requirement asks. An AI agent often guesses, and says nothing
+about it. So the text has to be right before anybody works with it: it can be tested, it says one
+thing, and nothing important is missing.
+
+`shall skill` prints rules for this, written for agents and useful for people. `shall prime` tells
+agents to read them before they write a requirement. In the project with your code, this command
+lets agents find them on their own:
+
+```
+$ shall skill install
+```
+
+It writes a small file to `.agents/skills`, where many agents look for skills, and to
+`.claude/skills` for Claude Code. The file only refers to `shall skill`, so it does not become
+outdated when the rules improve. The standard does not say what the rules are, and rules of your
+project come first.
 
 ### An example
 
@@ -463,8 +483,9 @@ to the requirement and to everything that builds directly on it.
 ### Output
 
 - **Text is for people.** It is short and may be improved at any time.
-- **`--json` is for AI agents and programs.** It works with every command except `shall prime` and
-  `shall graph`, its structure is part of the standard, and a JSON Schema describes it exactly.
+- **`--json` is for AI agents and programs.** It works with every command except `shall prime`,
+  `shall skill` and `shall graph`, its structure is part of the standard, and a JSON Schema
+  describes it exactly.
 - **JSON is short by default.** An agent gets what it needs to work with a requirement: ID, version,
   status, last change, group, labels, content, attachments and links. Everything else comes with
   `--full`. The key `omitted` names what was left out, but only if there is something to see.
