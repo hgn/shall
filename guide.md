@@ -88,6 +88,12 @@ An architecture decision record (ADR) is a requirement with the label `adr`: `te
 decision, `rationale` the context and the rejected alternatives. Requirements that follow
 from it link to it, and a later decision that takes its place uses `replaces`.
 
+An assumption is a requirement with the label `assumption`: something that has to be true but that
+the project cannot control. It is relied on, not built, and requirements that need it link to it
+with `depends-on`. A new repository already has this label and a term that explains it. Both can be
+removed, and a repository made before version 0.2.0 of `shall` gets them with `shall label add` and
+`shall term add`. The [README](README.md#assumptions) shows the commands.
+
 Standard and custom fields can be queried with
 [CEL](https://github.com/google/cel-spec), the Common Expression Language:
 
@@ -246,9 +252,10 @@ modified:     2026-12-27 17:05Z
 description:  The left one of the two main hydraulic systems of the aircraft.
 ```
 
-**A new repository already contains MUST, MUST NOT, SHOULD, SHOULD NOT and MAY.** They only have
-their special meaning in capital letters, and each one only counts for the statement it is used in,
-since a requirement can contain several. Whoever has to choose between MUST and SHOULD thinks about
+**A new repository already contains MUST, MUST NOT, SHOULD, SHOULD NOT and MAY,** and the term
+`assumption` for the label of this name. The keywords only have their special meaning in capital
+letters, and each one only counts for the statement it is used in, since a requirement can contain
+several. Whoever has to choose between MUST and SHOULD thinks about
 how binding a statement really is, and a clear MUST is easier to test. They are ordinary terms: a
 project that prefers other words changes or removes them.
 

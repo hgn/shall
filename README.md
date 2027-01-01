@@ -60,6 +60,33 @@ req-pqgkksgh:2a74  changed  -> 3755  "Leave room for the sensor error"
 The test is found, together with the reason. That is the core of Shall. (IDs and versions are
 shortened here, a reference in code has the complete ones.)
 
+## Assumptions
+
+Some things have to be true although nobody in the project can control them: "The hospital network
+reaches every room." If that is wrong, the product is not broken, but its requirements have to be
+reconsidered. Write such things down as well, with the label `assumption`:
+
+```
+$ shall new --text "The hospital network reaches every room." --labels assumption \
+    -m "The app loads every record from the server"
+$ shall link req-mvkmtvwn depends-on req-pmnxzwrq -m "Needs the network"
+```
+
+| You want to | Command |
+|---|---|
+| see all assumptions, for example before a release | `shall list --labels assumption` |
+| confirm one | `shall modify <id> --status active --rationale "Confirmed by ..." -m "..."` |
+| change one | `shall modify <id> --text "..." -m "..."` |
+| end one that is wrong | `shall modify <id> --status retired -m "..."` |
+
+If an assumption changes or ends, `shall` names the requirements that depend on it. Nobody has to
+use assumptions. Who does not want them removes the label and the term:
+
+```
+$ shall label remove assumption -m "..."
+$ shall term remove assumption -m "..."
+```
+
 ## Why not just files in the repository?
 
 For twenty requirements, a Markdown file next to the code is fine. It stops working when the project
